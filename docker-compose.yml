@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: teampulse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: teampulse
+      POSTGRES_PASSWORD: teampulse_dev_password
+      POSTGRES_DB: teampulse
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U teampulse -d teampulse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: teampulse-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  minio:
+    image: minio/minio:latest
+    container_name: teampulse-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: teampulse
+      MINIO_ROOT_PASSWORD: teampulse_dev_password
+    command: server /data --console-address ":9001"
+    ports:
+      # Host 9000/9001 are already taken on this machine by other projects
+      # (langfuse's own minio, etc.) — shifted by one, container-internal
+      # ports stay the MinIO defaults.
+      - "9002:9000"
+      - "9003:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+  minio_data:

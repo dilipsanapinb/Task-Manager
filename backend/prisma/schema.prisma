@@ -1,0 +1,427 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  TEAM_LEAD
+  MEMBER
+  REVIEWER
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  REVIEW
+  TESTING
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+}
+
+enum ActivitySource {
+  USER
+  AI
+}
+
+enum SuggestionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+// Approval state for "Application Changes" — tasks a Reviewer files against
+// the app that must be approved by an admin before they can be assigned and
+// worked on. null on a normal task = not a change request.
+enum ChangeApproval {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Tracking "track" for a task — what kind of work it is. CHANGE is set
+// automatically when a reviewer files an Application Change (isChangeRequest).
+enum TaskType {
+  TASK
+  FEATURE
+  BUG
+  CHANGE
+}
+
+// Skill/experience level — deliberately separate from Role (a permission
+// level: ADMIN/TEAM_LEAD/MEMBER/REVIEWER). Nullable: not every account
+// (e.g. ADMIN, REVIEWER) needs one set.
+enum SeniorityLevel {
+  SENIOR
+  JUNIOR
+  INTERN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(MEMBER)
+  customRoleId String?
+  customRole   CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+  seniority    SeniorityLevel?
+  avatarUrl    String?
+  skills       String[] @default([])
+  isActive     Boolean  @default(true)
+  managerId    String?
+  manager      User?    @relation("UserManager", fields: [managerId], references: [id])
+  reports      User[]   @relation("UserManager")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  teamMemberships  TeamMember[]
+  ledTeams         Team[]          @relation("TeamLead")
+  ownedProjects    Project[]       @relation("ProjectOwner")
+  projectMemberships ProjectMember[]
+  taskAssignments  TaskAssignee[]
+  tasksCreated     Task[]          @relation("TaskCreator")
+  tasksManaged     Task[]          @relation("TaskManager")
+  comments         TaskComment[]
+  activities       TaskActivity[]
+  aiInteractions   AiInteraction[]
+  dailyUpdates     DailyUpdate[]
+  notifications    Notification[]
+  digests          Digest[]
+  attachments      Attachment[]
+
+  @@map("users")
+}
+
+model CustomRole {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  tier      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users User[]
+
+  @@map("custom_roles")
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  leadId      String?
+  lead        User?    @relation("TeamLead", fields: [leadId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  TeamMember[]
+  projects Project[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id       String   @id @default(cuid())
+  teamId   String
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  status      ProjectStatus @default(PLANNED)
+  priority    Priority      @default(MEDIUM)
+  startDate   DateTime?
+  dueDate     DateTime?
+  progress    Int           @default(0)
+  ownerId     String
+  owner       User          @relation("ProjectOwner", fields: [ownerId], references: [id])
+  teamId      String?
+  team        Team?         @relation(fields: [teamId], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  members ProjectMember[]
+  tasks   Task[]
+  healthSnapshots ProjectHealthSnapshot[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addedAt   DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@map("project_members")
+}
+
+model TaskAssignee {
+  id         String   @id @default(cuid())
+  taskId     String
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+
+  @@unique([taskId, userId])
+  @@map("task_assignees")
+}
+
+// Bug severity — only meaningful when Task.type is BUG, not enforced at the
+// DB level (same contextual-optional pattern as blockedReason).
+enum BugSeverity {
+  SEV1
+  SEV2
+  SEV3
+  SEV4
+}
+
+model Task {
+  id               String     @id @default(cuid())
+  // Short human-friendly reference (e.g. "#42") for mentioning a task in
+  // conversation — the cuid `id` above stays the real identity/FK, this is
+  // purely a display/lookup convenience.
+  sequenceNumber   Int        @unique @default(autoincrement())
+  title            String
+  description      String?
+  status           TaskStatus @default(TODO)
+  priority         Priority   @default(MEDIUM)
+  type             TaskType   @default(TASK)
+  severity         BugSeverity?
+  projectId        String?
+  project          Project?   @relation(fields: [projectId], references: [id])
+  creatorId        String
+  creator          User       @relation("TaskCreator", fields: [creatorId], references: [id])
+  managerId        String?
+  manager          User?      @relation("TaskManager", fields: [managerId], references: [id])
+  parentTaskId     String?
+  parentTask       Task?      @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: Cascade)
+  subtasks         Task[]     @relation("TaskSubtasks")
+  startDate        DateTime?
+  dueDate          DateTime?
+  estimatedEffort  Float?
+  blockedReason    String?
+  blockedAt        DateTime?
+  aiGenerated      Boolean    @default(false)
+  aiConfidence     Float?
+  isChangeRequest  Boolean          @default(false)
+  approvalStatus   ChangeApproval?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  assignees     TaskAssignee[]
+  comments      TaskComment[]
+  activities    TaskActivity[]
+  tags          TaskTag[]
+  aiInteractions AiInteraction[]
+  aiSuggestions AiSuggestion[]
+  notifications Notification[]
+
+  @@index([projectId])
+  @@index([status])
+  @@index([parentTaskId])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  content   String
+  createdAt DateTime @default(now())
+
+  @@map("task_comments")
+}
+
+model TaskActivity {
+  id        String         @id @default(cuid())
+  taskId    String
+  task      Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?          @relation(fields: [userId], references: [id])
+  action    String
+  field     String?
+  oldValue  String?
+  newValue  String?
+  note      String? // e.g. the required reason on a status-change activity row
+  source    ActivitySource @default(USER)
+  createdAt DateTime       @default(now())
+
+  @@map("task_activity")
+}
+
+model TaskTag {
+  id     String @id @default(cuid())
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  name   String
+
+  @@unique([taskId, name])
+  @@map("task_tags")
+}
+
+model AiInteraction {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  inputText    String
+  rawResponse  Json
+  intent       String?
+  confidence   Float?
+  resultTaskId String?
+  resultTask   Task?    @relation(fields: [resultTaskId], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@map("ai_interactions")
+}
+
+model AiSuggestion {
+  id            String            @id @default(cuid())
+  type          String
+  payload       Json
+  status        SuggestionStatus  @default(PENDING)
+  relatedTaskId String?
+  relatedTask   Task?             @relation(fields: [relatedTaskId], references: [id])
+  createdAt     DateTime          @default(now())
+  resolvedAt    DateTime?
+
+  @@map("ai_suggestions")
+}
+
+// One free-form end-of-day update per user per day. The AI standup reads
+// these plus current task state — it does not need a per-task structured
+// breakdown (DailyUpdateTask) to produce a useful summary, so that join
+// table stays deferred until a feature actually needs per-item task linking.
+model DailyUpdate {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime // calendar day this update is for, normalized to local midnight
+  rawText   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@map("daily_updates")
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  STATUS_CHANGED
+  BLOCKER_RAISED
+  BLOCKER_STALE
+  TASK_OVERDUE
+  COMMENT_ADDED
+  MENTIONED
+  NUDGE
+  DIGEST_READY
+  ESCALATED
+}
+
+model Notification {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          NotificationType
+  message       String
+  relatedTaskId String?
+  relatedTask   Task?            @relation(fields: [relatedTaskId], references: [id], onDelete: SetNull)
+  isRead        Boolean          @default(false)
+  createdAt     DateTime         @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+// Singleton row (fixed id "singleton") overriding the AI_PROVIDER/AI_MODEL/
+// AI_BASE_URL/AI_API_KEY env vars at runtime, so an admin can switch
+// providers from Settings without editing .env or restarting the server.
+// Absent -> AiProviderService falls back to the env vars.
+model AiSettings {
+  id        String   @id @default(cuid())
+  provider  String
+  model     String
+  baseUrl   String
+  apiKey    String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@map("ai_settings")
+}
+
+// One pre-generated daily briefing per manager per day, so it's already
+// there when they open the app instead of requiring a manual "Generate"
+// click. narrative/signals mirror BriefingService.generate()'s response.
+model Digest {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime // calendar day this digest is for, normalized to local midnight
+  narrative String
+  signals   Json
+  createdAt DateTime @default(now())
+
+  @@unique([userId, date])
+  @@map("digests")
+}
+
+// Daily (at minimum) deterministic health score snapshot per project, so
+// declining projects can be surfaced by trend instead of only on-demand.
+model ProjectHealthSnapshot {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  score     Int
+  status    String // mirrors ProjectsService's HealthStatus union: ON_TRACK | AT_RISK | OFF_TRACK
+  createdAt DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@map("project_health_snapshots")
+}
+
+// A file uploaded to MinIO (currently: screenshots embedded in a task
+// description as markdown `![](url)`). No relation back to Task/Comment —
+// the reference lives inline in whatever free-text body embeds it.
+model Attachment {
+  id           String   @id @default(cuid())
+  key          String   @unique // object key inside the MinIO bucket
+  mimeType     String
+  size         Int
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@map("attachments")
+}
