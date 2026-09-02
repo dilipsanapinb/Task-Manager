@@ -16,7 +16,8 @@ import { ProjectHealthPanel } from '@/components/projects/project-health-panel';
 import { ProjectHealthTrend } from '@/components/projects/project-health-trend';
 import { MarkdownInput } from '@/components/shared/markdown-input';
 import { getErrorMessage } from '@/lib/error';
-import { ArrowRight, Loader2, UserMinus, UserPlus } from 'lucide-react';
+import { copyToClipboard } from '@/lib/clipboard';
+import { ArrowRight, Check, Copy, Loader2, UserMinus, UserPlus } from 'lucide-react';
 
 type ProjectDetail = Project & { taskCounts: Partial<Record<TaskStatus, number>> };
 
@@ -45,6 +46,7 @@ export function ProjectDetailModal({ projectId, onClose }: ProjectDetailModalPro
   const isAdmin = user?.role === Role.ADMIN;
   const [selectedNewMember, setSelectedNewMember] = useState('');
   const [memberError, setMemberError] = useState<string | null>(null);
+  const [idCopied, setIdCopied] = useState(false);
 
   const projectQuery = useQuery({
     queryKey: ['projects', projectId],
@@ -141,6 +143,27 @@ export function ProjectDetailModal({ projectId, onClose }: ProjectDetailModalPro
       {projectQuery.isError && <p className="text-sm text-red-600">Couldn&apos;t load this project.</p>}
       {projectQuery.data && (
         <div className="flex flex-col gap-6">
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <span className="font-medium">Project ID</span>
+            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700">
+              {projectQuery.data.id}
+            </code>
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyToClipboard(projectQuery.data!.id);
+                if (ok) {
+                  setIdCopied(true);
+                  setTimeout(() => setIdCopied(false), 1500);
+                }
+              }}
+              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Copy project ID"
+              title="Copy project ID — e.g. for TEAMPULSE_PROJECT_ID"
+            >
+              {idCopied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+            </button>
+          </div>
           <form onSubmit={handleSubmit((v) => updateMutation.mutate(v))} className="flex flex-col gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-600">Name</label>

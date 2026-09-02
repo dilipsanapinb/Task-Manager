@@ -1,0 +1,15 @@
+[Unit]
+Description=TeamPulse Kiro orchestrator night batch
+# Requires network (reaches the TeamPulse API over LAN).
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust this path to wherever you unpacked teampulse-mcp.
+WorkingDirectory=%h/tools/teampulse-mcp/scripts
+ExecStart=%h/tools/teampulse-mcp/scripts/night-batch.sh
+# KIRO_API_KEY must be visible here. Either export it in this unit
+# directly (uncomment below) or put it in an EnvironmentFile.
+# Environment=KIRO_API_KEY=your-key-here
+# EnvironmentFile=%h/.config/teampulse-mcp/night-batch.env

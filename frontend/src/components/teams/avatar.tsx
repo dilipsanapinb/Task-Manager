@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { normalizeUploadUrls } from '@/lib/upload-url';
 
 interface AvatarProps {
   name: string;
@@ -8,12 +9,14 @@ interface AvatarProps {
 
 export function Avatar({ name, avatarUrl, className }: AvatarProps) {
   if (avatarUrl) {
-    // avatarUrl is already an absolute URL by the time it's stored (see
-    // uploadAvatar() in lib/uploads-api.ts) — no further resolution needed.
+    // avatarUrl is stored host-relative ("/api/uploads/:id") and resolves
+    // against the viewer's current origin via the next.config.ts /api proxy.
+    // normalizeUploadUrls also repairs any legacy value that still has an
+    // absolute host baked in, so avatars render across devices / IP changes.
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={avatarUrl}
+        src={normalizeUploadUrls(avatarUrl)}
         alt={name}
         title={name}
         className={clsx('shrink-0 rounded-full object-cover', className)}

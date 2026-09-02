@@ -28,6 +28,17 @@ yarn-error.log*
 .vscode/
 .idea/
 
+# Kiro — the real MCP config holds the bot password; share mcp.example.json
+# and let each teammate create their own .kiro/settings/mcp.json locally.
+.kiro/settings/mcp.json
+
+# TeamPulse night-batch — machine-local repo list and secrets, not shared.
+mcp/teampulse-mcp/scripts/repos.txt
+mcp/teampulse-mcp/scripts/*.plist
+mcp/teampulse-mcp/scripts/*.service
+mcp/teampulse-mcp/scripts/*.timer
+mcp/teampulse-mcp/scripts/logs/
+
 # Prisma
 backend/prisma/migrations/dev.db
 

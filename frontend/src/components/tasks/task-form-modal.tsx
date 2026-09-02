@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { Project, Role, Task, User } from '@/lib/types';
+import { Project, Role, Task, Team, User } from '@/lib/types';
 import { useAuthStore } from '@/store/auth-store';
 import { PRIORITY_ORDER, SEVERITY_LABELS, SEVERITY_ORDER, TYPE_LABELS, TYPE_ORDER } from '@/lib/task-ui';
 import { Modal } from '@/components/ui/modal';
@@ -20,6 +20,7 @@ const schema = z
     title: z.string().min(1, 'Title is required'),
     description: z.string().optional(),
     projectId: z.string().optional(),
+    teamId: z.string().optional(),
     managerId: z.string().min(1, 'Manager is required'),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
     type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE']),
@@ -37,6 +38,7 @@ const DEFAULT_VALUES: FormValues = {
   title: '',
   description: '',
   projectId: '',
+  teamId: '',
   managerId: '',
   priority: 'MEDIUM',
   type: 'TASK',
@@ -71,6 +73,11 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
     queryFn: async () => (await apiClient.get<Project[]>('/projects')).data,
     enabled: open,
   });
+  const teamsQuery = useQuery({
+    queryKey: ['teams'],
+    queryFn: async () => (await apiClient.get<Team[]>('/teams')).data,
+    enabled: open,
+  });
 
   const {
     register,
@@ -100,6 +107,7 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
           title: values.title,
           description: values.description || undefined,
           projectId: values.projectId || undefined,
+          teamId: values.teamId || undefined,
           assigneeIds: isChangeRequest ? undefined : assigneeIds,
           managerId: values.managerId,
           parentTaskId: parentTask?.id,
@@ -214,6 +222,24 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
                 ))}
               </div>
             )}
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Team</label>
+            <select
+              {...register('teamId')}
+              className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+            >
+              <option value="">No team</option>
+              {teamsQuery.data?.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Every member of this team will be able to see the task, in addition to any individual
+              assignees above.
+            </p>
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Manager</label>

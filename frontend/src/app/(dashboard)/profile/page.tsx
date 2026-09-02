@@ -11,7 +11,7 @@ import { getErrorMessage } from '@/lib/error';
 import { Avatar } from '@/components/teams/avatar';
 import { SENIORITY_LABELS, SENIORITY_STYLES } from '@/lib/user-ui';
 import { format, parseISO } from 'date-fns';
-import { Camera, Loader2, X } from 'lucide-react';
+import { Camera, Check, Loader2, Pencil, X } from 'lucide-react';
 
 export default function ProfilePage() {
   const user = useAuthStore((s) => s.user);
@@ -19,6 +19,8 @@ export default function ProfilePage() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [skillInput, setSkillInput] = useState('');
+  const [editingName, setEditingName] = useState(false);
+  const [nameInput, setNameInput] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -48,6 +50,16 @@ export default function ProfilePage() {
     },
   });
 
+  const nameMutation = useMutation({
+    mutationFn: (name: string) => updateOwnProfile({ name }),
+    onSuccess: (updated) => {
+      setUser(updated);
+      setEditingName(false);
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'admin'] });
+    },
+  });
+
   const passwordMutation = useMutation({
     mutationFn: () => changePassword({ currentPassword, newPassword }),
     onSuccess: () => {
@@ -71,6 +83,21 @@ export default function ProfilePage() {
 
   const removeSkill = (skill: string) => {
     skillsMutation.mutate(user.skills.filter((s) => s !== skill));
+  };
+
+  const startEditingName = () => {
+    setNameInput(user.name);
+    nameMutation.reset();
+    setEditingName(true);
+  };
+
+  const saveName = () => {
+    const trimmed = nameInput.trim();
+    if (!trimmed || trimmed === user.name) {
+      setEditingName(false);
+      return;
+    }
+    nameMutation.mutate(trimmed);
   };
 
   const passwordsMismatch =
@@ -118,7 +145,59 @@ export default function ProfilePage() {
             />
           </div>
           <div>
-            <p className="text-base font-semibold text-slate-900">{user.name}</p>
+            {editingName ? (
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      saveName();
+                    } else if (e.key === 'Escape') {
+                      setEditingName(false);
+                    }
+                  }}
+                  autoFocus
+                  maxLength={100}
+                  className="w-56 rounded-md border border-slate-300 px-2 py-1 text-base font-semibold text-slate-900 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+                />
+                <button
+                  type="button"
+                  onClick={saveName}
+                  disabled={nameMutation.isPending}
+                  className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-50"
+                  aria-label="Save name"
+                >
+                  {nameMutation.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100"
+                  aria-label="Cancel"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <p className="text-base font-semibold text-slate-900">{user.name}</p>
+                <button
+                  type="button"
+                  onClick={startEditingName}
+                  className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  aria-label="Edit name"
+                  title="Edit name"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             <p className="text-sm text-slate-500">{user.email}</p>
             <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
               <span>{user.customRole ? `${user.customRole.name} (${user.role})` : user.role}</span>
@@ -133,6 +212,11 @@ export default function ProfilePage() {
         {avatarMutation.isError && (
           <p className="mt-2 text-sm text-red-600">
             {getErrorMessage(avatarMutation.error, 'Failed to upload profile picture.')}
+          </p>
+        )}
+        {nameMutation.isError && (
+          <p className="mt-2 text-sm text-red-600">
+            {getErrorMessage(nameMutation.error, 'Failed to update name.')}
           </p>
         )}
         <p className="mt-3 text-xs text-slate-400">Member since {format(parseISO(user.createdAt), 'MMM d, yyyy')}</p>

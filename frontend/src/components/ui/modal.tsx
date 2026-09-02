@@ -9,7 +9,9 @@ interface ModalProps {
   title: string;
   children: React.ReactNode;
   maxWidth?: string;
-  /** 'full' gives a much larger popup (wider + taller) — for forms that need real room, e.g. a markdown editor. Defaults to the existing compact size everywhere else. */
+  /** 'full' fills the entire viewport (no backdrop, no centered box) — for
+   * flows that need real room, e.g. the task detail view and new-task form.
+   * Defaults to the existing centered dialog everywhere else. */
   size?: 'default' | 'full';
 }
 
@@ -32,31 +34,45 @@ export function Modal({
 
   if (!open) return null;
 
-  const isFull = size === 'full';
+  const header = (
+    <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+      <button
+        type="button"
+        onClick={onClose}
+        className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+        aria-label="Close"
+      >
+        <X className="h-5 w-5" />
+      </button>
+    </div>
+  );
+
+  if (size === 'full') {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-white">
+        {header}
+        <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8">
+          {/* Fill the page (no backdrop, no boxed dialog) but keep the
+              content itself readable instead of stretching form fields
+              and text edge-to-edge on wide screens. */}
+          <div className="mx-auto max-w-4xl">{children}</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 ${isFull ? 'sm:p-8' : 'pt-16'}`}
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 pt-16"
       onClick={onClose}
     >
       <div
-        className={`w-full ${isFull ? 'max-w-5xl' : maxWidth} rounded-lg border border-slate-200 bg-white shadow-lg`}
+        className={`w-full ${maxWidth} rounded-lg border border-slate-200 bg-white shadow-lg`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Close"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className={`overflow-y-auto px-5 py-4 ${isFull ? 'max-h-[88vh]' : 'max-h-[75vh]'}`}>
-          {children}
-        </div>
+        {header}
+        <div className="max-h-[75vh] overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
   );

@@ -79,8 +79,17 @@ export class UsersService {
     return user;
   }
 
+  // Every current caller of GET /users is a people-picker (task assignees,
+  // project/team members, meeting attendees, manager selects, AI quick-add)
+  // — deactivated accounts (old test/seed logins) shouldn't be assignable.
+  // The admin roster table that *does* need to see/reactivate deactivated
+  // users goes through findVisibleForManager instead, not this method.
   findAll() {
-    return this.prisma.user.findMany({ select: PUBLIC_USER_SELECT, orderBy: { name: 'asc' } });
+    return this.prisma.user.findMany({
+      where: { isActive: true },
+      select: PUBLIC_USER_SELECT,
+      orderBy: { name: 'asc' },
+    });
   }
 
   async update(id: string, dto: UpdateUserDto) {
@@ -116,7 +125,11 @@ export class UsersService {
   async updateOwnProfile(userId: string, dto: UpdateOwnProfileDto) {
     return this.prisma.user.update({
       where: { id: userId },
-      data: { avatarUrl: dto.avatarUrl, skills: dto.skills },
+      // `name` is the only identity field a user may change here — still no
+      // role/isActive/managerId, so this stays non-privilege-escalating.
+      // Undefined fields are ignored by Prisma, so a partial update only
+      // touches what the client actually sent.
+      data: { name: dto.name, avatarUrl: dto.avatarUrl, skills: dto.skills },
       select: PUBLIC_USER_SELECT,
     });
   }

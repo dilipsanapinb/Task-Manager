@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.teampulse.night-batch</string>
+
+  <!-- Runs night-batch.sh through a login shell so it picks up PATH from
+       .zprofile/.zshrc (nvm, homebrew, etc). Adjust the script path. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-l</string>
+    <string>-c</string>
+    <string>/Users/you/tools/teampulse-mcp/scripts/night-batch.sh</string>
+  </array>
+
+  <!-- launchd does NOT inherit your shell env. KIRO_API_KEY must be set
+       here (or exported by the login shell above). Keep this file private
+       (chmod 600) once you fill in the real key — never commit it. -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>KIRO_API_KEY</key>
+    <string>REPLACE_WITH_YOUR_KIRO_API_KEY</string>
+  </dict>
+
+  <!-- Fires nightly at 23:00 local time. -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>23</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/Users/you/tools/teampulse-mcp/scripts/logs/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/you/tools/teampulse-mcp/scripts/logs/launchd.err.log</string>
+
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

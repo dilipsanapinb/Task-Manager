@@ -12,7 +12,7 @@ import { AskQuestionDto } from './dto/ask-question.dto';
 
 @Controller('nl-query')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN, Role.TEAM_LEAD)
+@Roles(Role.ADMIN)
 export class NlQueryController {
   constructor(private nlQueryService: NlQueryService) {}
 

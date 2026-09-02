@@ -20,6 +20,7 @@
 
 import DOMPurify from 'isomorphic-dompurify';
 import { marked } from 'marked';
+import { normalizeUploadUrls } from '@/lib/upload-url';
 
 // A top-level list-item marker at column 0: "- ", "* ", "+ ", "1. ", "2) ".
 const LIST_MARKER = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -177,7 +178,9 @@ const ALLOWED_ATTR = [
 ];
 
 export function renderMarkdownSafely(text: string): string {
-  const cleaned = stripGuidanceComments(text);
+  // Repair legacy absolute upload URLs (host baked in at upload time) so
+  // screenshots render regardless of which host/IP the app is opened from.
+  const cleaned = normalizeUploadUrls(stripGuidanceComments(text));
   const html = isBlockMarkdown(cleaned)
     ? (marked.parse(cleaned, { async: false }) as string)
     : (marked.parseInline(cleaned, { async: false }) as string);

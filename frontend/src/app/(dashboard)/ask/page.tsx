@@ -43,8 +43,8 @@ export default function AskPage() {
     mutationFn: askQuestion,
   });
 
-  const isManager = user?.role === Role.ADMIN || user?.role === Role.TEAM_LEAD;
-  if (!isManager) {
+  const isAdmin = user?.role === Role.ADMIN;
+  if (!isAdmin) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-slate-500">
         You don&apos;t have access to this page.

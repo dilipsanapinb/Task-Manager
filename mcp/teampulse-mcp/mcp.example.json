@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "teampulse": {
+      "command": "node",
+      "args": [
+        "/Users/ninadmathpati/Documents/Task-Manager/mcp/teampulse-mcp/src/index.mjs"
+      ],
+      "env": {
+        "TEAMPULSE_API_URL": "http://192.168.1.37:5001/api",
+        "TEAMPULSE_EMAIL": "yourname.kiro@teampulse.local",
+        "TEAMPULSE_PASSWORD": "your-kiro-bot-password",
+        "TEAMPULSE_PROJECT_ID": ""
+      },
+      "disabled": false,
+      "autoApprove": [
+        "whoami",
+        "list_assigned_tasks",
+        "list_tasks",
+        "get_task",
+        "get_task_activities"
+      ]
+    }
+  }
+}

@@ -38,6 +38,7 @@ const TASK_INCLUDE = {
   manager: { select: PUBLIC_USER_SELECT },
   parentTask: { select: { id: true, title: true } },
   project: true,
+  team: { select: { id: true, name: true } },
   tags: true,
   _count: { select: { subtasks: true } },
 } satisfies Prisma.TaskInclude;
@@ -48,6 +49,7 @@ const TASK_DETAIL_INCLUDE = {
   manager: { select: PUBLIC_USER_SELECT },
   parentTask: { select: { id: true, title: true } },
   project: true,
+  team: { select: { id: true, name: true } },
   tags: true,
   comments: {
     include: { user: { select: PUBLIC_USER_SELECT } },
@@ -98,15 +100,21 @@ function setsEqual(a: string[], b: string[]): boolean {
  * scope further, they never widen it. ADMIN sees everything. TEAM_LEAD sees
  * tasks they manage plus their own (created or assigned). Everyone else
  * (MEMBER, REVIEWER) sees only their own (created or assigned) — never
- * another user's tasks.
+ * another user's tasks. Everyone, regardless of role, additionally sees
+ * tasks assigned to a *team* they belong to (Task.teamId) — that's a
+ * visibility grant only, not an edit grant; see update()'s isPrivileged.
  */
 function taskVisibilityScope(actingUser: { id: string; role: Role }): Prisma.TaskWhereInput {
+  const teamTasks: Prisma.TaskWhereInput = {
+    team: { members: { some: { userId: actingUser.id } } },
+  };
   if (actingUser.role === Role.ADMIN) {
     return {};
   }
   const ownTasks: Prisma.TaskWhereInput[] = [
     { creatorId: actingUser.id },
     { assignees: { some: { userId: actingUser.id } } },
+    teamTasks,
   ];
   if (actingUser.role === Role.TEAM_LEAD) {
     return { OR: [{ managerId: actingUser.id }, ...ownTasks] };
@@ -172,6 +180,7 @@ export class TasksService {
         // A subtask always belongs to its parent's project — ignore whatever
         // was submitted for it rather than allow it to drift from the parent.
         projectId: parentTask ? parentTask.projectId : dto.projectId,
+        teamId: dto.teamId || undefined,
         parentTaskId: dto.parentTaskId ?? null,
         assignees: assigneeIds.length
           ? { create: assigneeIds.map((userId) => ({ userId })) }
@@ -331,12 +340,63 @@ export class TasksService {
     const actingUserId = actingUser.id;
     const existing = await this.prisma.task.findUnique({
       where: { id },
-      include: { assignees: true },
+      include: { assignees: true, tags: { select: { name: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Task not found');
     }
     const existingAssigneeIds = existing.assignees.map((a) => a.userId);
+
+    // Editing at all is limited to the task's creator, an admin, a
+    // TEAM_LEAD (the "Manager" role) acting on a task already inside their
+    // visibility scope, or one of its current assignees — an assignee
+    // needs to be able to update the work they own, but a bystander with
+    // no relationship to the task does not get write access just because
+    // they're logged in. A Manager's *full* edit rights (below) only kick
+    // in for tasks already inside their visibility scope — see
+    // taskVisibilityScope above: their own tasks (created or assigned),
+    // plus tasks where they're the manager. Being TEAM_LEAD tier does not
+    // by itself unlock every task org-wide.
+    const isCreator = existing.creatorId === actingUserId;
+    const isAssignee = existingAssigneeIds.includes(actingUserId);
+    const isTaskManager = existing.managerId === actingUserId;
+    const isManagerInScope =
+      actingUser.role === Role.TEAM_LEAD && (isAssignee || isTaskManager);
+    const isPrivileged = actingUser.role === Role.ADMIN || isCreator || isManagerInScope;
+    if (!isPrivileged && !isAssignee) {
+      throw new ForbiddenException(
+        "Only this task's creator, an assignee, a manager, or an admin can edit it",
+      );
+    }
+
+    // Reassigning, moving to another project, or changing the manager are
+    // ownership-level decisions — same tier as dates below, so a plain
+    // assignee can work the task but not redirect it to someone else.
+    if (!isPrivileged) {
+      if (
+        dto.assigneeIds !== undefined &&
+        !setsEqual(dedupeIds(dto.assigneeIds), existingAssigneeIds)
+      ) {
+        throw new ForbiddenException(
+          "Only this task's creator, a manager, or an admin can reassign it",
+        );
+      }
+      if (dto.projectId !== undefined && dto.projectId !== (existing.projectId ?? '')) {
+        throw new ForbiddenException(
+          "Only this task's creator, a manager, or an admin can move it to another project",
+        );
+      }
+      if (dto.teamId !== undefined && dto.teamId !== (existing.teamId ?? '')) {
+        throw new ForbiddenException(
+          "Only this task's creator, a manager, or an admin can change its team assignment",
+        );
+      }
+      if (dto.managerId !== undefined && dto.managerId !== (existing.managerId ?? '')) {
+        throw new ForbiddenException(
+          "Only this task's creator, a manager, or an admin can change its manager",
+        );
+      }
+    }
 
     // A change request awaiting approval is locked: its status can't be moved
     // and it can't be assigned until an admin approves it. Other fields
@@ -357,18 +417,25 @@ export class TasksService {
       }
     }
 
-    // Dates can only be changed by an admin or the task's own creator — an
-    // assignee who didn't create the task (e.g. work assigned to them by
-    // someone else) can still edit other fields but not move the schedule.
-    const canEditDates =
-      actingUser.role === Role.ADMIN || existing.creatorId === actingUserId;
-    if (
-      !canEditDates &&
-      (dto.startDate !== undefined || dto.dueDate !== undefined)
-    ) {
-      throw new ForbiddenException(
-        "Only this task's creator or an admin can change its start/due dates",
-      );
+    // Dates are an ownership-level field too — same tier as reassigning,
+    // so a plain assignee who didn't create the task can still edit other
+    // fields but not move the schedule. Compare by value, not just
+    // presence: the edit form always resubmits the current dates alongside
+    // whatever field was actually changed, so a presence check alone would
+    // 403 an unrelated edit (e.g. changing type) just because the
+    // unchanged dates were included in the payload.
+    if (!isPrivileged) {
+      const startChanged =
+        dto.startDate !== undefined &&
+        new Date(dto.startDate).getTime() !== (existing.startDate?.getTime() ?? NaN);
+      const dueChanged =
+        dto.dueDate !== undefined &&
+        new Date(dto.dueDate).getTime() !== (existing.dueDate?.getTime() ?? NaN);
+      if (startChanged || dueChanged) {
+        throw new ForbiddenException(
+          "Only this task's creator, a manager, or an admin can change its start/due dates",
+        );
+      }
     }
 
     const activitySource = source ?? ActivitySource.USER;
@@ -389,14 +456,33 @@ export class TasksService {
       data.title = dto.title;
     }
 
-    if (dto.description !== undefined) {
+    if (dto.description !== undefined && dto.description !== (existing.description ?? '')) {
+      activities.push({
+        field: 'description',
+        oldValue: existing.description,
+        newValue: dto.description,
+      });
       data.description = dto.description;
     }
 
-    if (dto.projectId !== undefined) {
+    if (dto.projectId !== undefined && dto.projectId !== (existing.projectId ?? '')) {
+      activities.push({
+        field: 'projectId',
+        oldValue: existing.projectId,
+        newValue: dto.projectId || null,
+      });
       data.project = dto.projectId
         ? { connect: { id: dto.projectId } }
         : { disconnect: true };
+    }
+
+    if (dto.teamId !== undefined && dto.teamId !== (existing.teamId ?? '')) {
+      activities.push({
+        field: 'teamId',
+        oldValue: existing.teamId,
+        newValue: dto.teamId || null,
+      });
+      data.team = dto.teamId ? { connect: { id: dto.teamId } } : { disconnect: true };
     }
 
     let addedAssigneeIds: string[] = [];
@@ -493,7 +579,12 @@ export class TasksService {
       }
     }
 
-    if (dto.estimatedEffort !== undefined) {
+    if (dto.estimatedEffort !== undefined && dto.estimatedEffort !== existing.estimatedEffort) {
+      activities.push({
+        field: 'estimatedEffort',
+        oldValue: existing.estimatedEffort != null ? String(existing.estimatedEffort) : null,
+        newValue: dto.estimatedEffort != null ? String(dto.estimatedEffort) : null,
+      });
       data.estimatedEffort = dto.estimatedEffort;
     }
 
@@ -534,10 +625,18 @@ export class TasksService {
 
     if (dto.tags !== undefined) {
       const tagNames = dedupeTagNames(dto.tags);
-      data.tags = {
-        deleteMany: {},
-        create: tagNames.map((name) => ({ name })),
-      };
+      const existingTagNames = existing.tags.map((t) => t.name);
+      if (!setsEqual(tagNames, existingTagNames)) {
+        activities.push({
+          field: 'tags',
+          oldValue: existingTagNames.join(',') || null,
+          newValue: tagNames.join(',') || null,
+        });
+        data.tags = {
+          deleteMany: {},
+          create: tagNames.map((name) => ({ name })),
+        };
+      }
     }
 
     const task = await this.prisma.task.update({

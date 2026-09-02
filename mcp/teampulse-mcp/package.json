@@ -1,0 +1,17 @@
+{
+  "name": "teampulse-mcp",
+  "version": "1.0.0",
+  "description": "MCP server that connects Kiro to the TeamPulse Task Manager so in-progress tasks assigned to Kiro can be implemented autonomously and handed back for review.",
+  "type": "module",
+  "bin": {
+    "teampulse-mcp": "src/index.mjs"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "probe": "node scripts/probe.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "zod": "^3.23.8"
+  }
+}

@@ -1,0 +1,15 @@
+# night-batch.sh reads this file: one absolute path per line, each a
+# product repo you want Kiro to work overnight. Blank lines and lines
+# starting with # are ignored.
+#
+# Each repo listed here must already have:
+#   - .kiro/settings/mcp.json with the `teampulse` MCP server registered
+#     and TEAMPULSE_PROJECT_ID set to *that* repo's TeamPulse project
+#     (see ../mcp.example.json)
+#   - .kiro/steering/teampulse-orchestrator.md copied in
+#
+# Copy this file to repos.txt next to it (repos.txt is gitignored — it's
+# machine-specific local paths, not something to commit or share) and edit:
+#
+# /Users/you/code/product-a
+# /Users/you/code/product-b

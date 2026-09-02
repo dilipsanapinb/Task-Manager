@@ -21,6 +21,12 @@ export class UpdateTaskDto {
   @IsString()
   projectId?: string;
 
+  // Team-level assignment — every member of this team can see the task.
+  // Separate from, and additive with, assigneeIds below. Pass '' to clear it.
+  @IsOptional()
+  @IsString()
+  teamId?: string;
+
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

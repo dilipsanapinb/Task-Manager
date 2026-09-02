@@ -375,7 +375,7 @@ function TasksBoard() {
               ))}
             </select>
           </div>
-          <AdminTaskOverview range={overviewRange} />
+          <AdminTaskOverview range={overviewRange} onSelectTask={setSelectedTaskId} />
         </div>
       ) : (
         <>
@@ -448,8 +448,8 @@ function TasksBoard() {
           {tasksQuery.isError && <p className="text-sm text-red-600">Couldn&apos;t load tasks.</p>}
 
           <div className="min-h-0 flex-1 overflow-x-auto pb-4">
-            <div className="flex h-full min-w-max gap-4">
-              <div className="flex h-full w-72 shrink-0 flex-col rounded-lg border border-violet-200 bg-violet-50/60 p-3">
+            <div className="flex h-full min-w-max gap-3 sm:gap-4">
+              <div className="flex h-full w-[min(82vw,280px)] shrink-0 flex-col rounded-lg border border-violet-200 bg-violet-50/60 p-3 sm:w-64 md:w-72">
                 <h2 className="mb-3 flex shrink-0 items-center justify-between text-xs font-semibold uppercase tracking-wide text-violet-700">
                   Application Changes
                   <span className="rounded-full bg-violet-200 px-1.5 py-0.5 text-[10px] text-violet-700">
@@ -458,19 +458,31 @@ function TasksBoard() {
                 </h2>
                 <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
                   {changeRequests.map((task) => (
-                    <div key={task.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+                    <div key={task.id} className="min-w-0 shrink-0 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
                       <button
                         type="button"
                         onClick={() => setSelectedTaskId(task.id)}
                         className="block w-full text-left"
                       >
-                        <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                        <p className="break-words text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{task.title}</p>
                         <p className="mt-1 text-xs text-slate-500">
                           by {task.creator?.name ?? 'Unknown'}
                           <span className="ml-2 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px]">
                             {task.priority}
                           </span>
                         </p>
+                        {task.tags && task.tags.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {task.tags.map((tag) => (
+                              <span
+                                key={tag.id}
+                                className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
+                              >
+                                {tag.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </button>
                       <div className="mt-2 flex items-center gap-2">
                         {task.approvalStatus === ChangeApproval.REJECTED ? (
@@ -508,14 +520,17 @@ function TasksBoard() {
                     </div>
                   ))}
                   {changeRequests.length === 0 && (
-                    <p className="rounded-md border border-dashed border-violet-200 p-3 text-center text-xs text-violet-400">
+                    <p className="shrink-0 rounded-md border border-dashed border-violet-200 p-3 text-center text-xs text-violet-400">
                       Empty
                     </p>
                   )}
                 </div>
               </div>
               {STATUS_ORDER.map((status) => (
-                <div key={status} className="flex h-full w-72 shrink-0 flex-col rounded-lg bg-slate-100/60 p-3">
+                <div
+                  key={status}
+                  className="flex h-full w-[min(82vw,280px)] shrink-0 flex-col rounded-lg bg-slate-100/60 p-3 sm:w-64 md:w-72"
+                >
                   <h2 className="mb-3 flex shrink-0 items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
                     {STATUS_LABELS[status]}
                     <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] text-slate-600">
@@ -538,7 +553,7 @@ function TasksBoard() {
                       />
                     ))}
                     {columns[status].length === 0 && (
-                      <p className="rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">
+                      <p className="shrink-0 rounded-md border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">
                         Empty
                       </p>
                     )}

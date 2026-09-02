@@ -134,6 +134,7 @@ model Team {
 
   members  TeamMember[]
   projects Project[]
+  tasks    Task[]
 
   @@map("teams")
 }
@@ -220,6 +221,11 @@ model Task {
   severity         BugSeverity?
   projectId        String?
   project          Project?   @relation(fields: [projectId], references: [id])
+  // Optional team-level assignment — every member of this team can see the
+  // task on their board, independent of (and in addition to) individual
+  // `assignees` below. Does not by itself grant edit rights.
+  teamId           String?
+  team             Team?      @relation(fields: [teamId], references: [id])
   creatorId        String
   creator          User       @relation("TaskCreator", fields: [creatorId], references: [id])
   managerId        String?
@@ -248,6 +254,7 @@ model Task {
   notifications Notification[]
 
   @@index([projectId])
+  @@index([teamId])
   @@index([status])
   @@index([parentTaskId])
   @@map("tasks")

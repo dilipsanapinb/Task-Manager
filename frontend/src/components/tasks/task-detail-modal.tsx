@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { ChangeApproval, Project, Role, Task, TaskActivity, TaskComment, User } from '@/lib/types';
+import { ChangeApproval, Project, Role, Task, TaskActivity, TaskComment, Team, User } from '@/lib/types';
 import { useAuthStore } from '@/store/auth-store';
 import { getErrorMessage } from '@/lib/error';
 import { Modal } from '@/components/ui/modal';
@@ -34,6 +34,7 @@ const editSchema = z
     title: z.string().min(1, 'Title is required'),
     description: z.string().optional(),
     projectId: z.string().optional(),
+    teamId: z.string().optional(),
     managerId: z.string().optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
     type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE']),
@@ -91,6 +92,11 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
     queryFn: async () => (await apiClient.get<Project[]>('/projects')).data,
     enabled: !!taskId,
   });
+  const teamsQuery = useQuery({
+    queryKey: ['teams'],
+    queryFn: async () => (await apiClient.get<Team[]>('/teams')).data,
+    enabled: !!taskId,
+  });
 
   const {
     register,
@@ -109,6 +115,7 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
         title: taskQuery.data.title,
         description: taskQuery.data.description ?? '',
         projectId: taskQuery.data.projectId ?? '',
+        teamId: taskQuery.data.teamId ?? '',
         managerId: taskQuery.data.managerId ?? '',
         priority: taskQuery.data.priority,
         type: taskQuery.data.type,
@@ -130,7 +137,18 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
   const isPendingChange =
     !!taskData?.isChangeRequest &&
     taskData.approvalStatus === ChangeApproval.PENDING;
-  const canEditDates = isAdmin || currentUser?.id === taskData?.creatorId;
+  // Matches the backend: only the task's creator, an admin, or a TEAM_LEAD
+  // ("Manager") who is already in this task's scope (assigned to it, or
+  // set as its manager) can reassign it — change its dates, its assignees,
+  // its manager, or its project. A plain assignee can work the task but
+  // not redirect it, and being TEAM_LEAD tier alone doesn't unlock every
+  // task org-wide — only ones already inside their visibility scope.
+  const isManagerInScope =
+    currentUser?.role === Role.TEAM_LEAD &&
+    (currentUser.id === taskData?.managerId ||
+      !!taskData?.assignees.some((a) => a.userId === currentUser.id));
+  const canEditOwnershipFields =
+    isAdmin || isManagerInScope || currentUser?.id === taskData?.creatorId;
   // Only the parent task's manager (or an admin) can break it into subtasks,
   // and a subtask can't itself gain subtasks (depth capped at 1).
   const canManageSubtasks =
@@ -147,7 +165,14 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
         await apiClient.patch<Task>(`/tasks/${taskId}`, {
           title: values.title,
           description: values.description || undefined,
-          projectId: values.projectId || null,
+          // Disabled for non-privileged users (see canEditOwnershipFields) —
+          // must stay `undefined` (omitted) rather than `null` when excluded
+          // from `values` by react-hook-form, or an unrelated field edit by
+          // an assignee whose visible project list doesn't include this
+          // task's project would silently try to clear it and get rejected.
+          projectId:
+            values.projectId === undefined ? undefined : values.projectId || null,
+          teamId: values.teamId === undefined ? undefined : values.teamId || null,
           assigneeIds,
           // Empty string only happens via the placeholder shown for legacy
           // tasks with no manager yet — omit rather than send `null`, since
@@ -221,15 +246,13 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
     mutationFn: async (name: string) => (await apiClient.post(`/tasks/${taskId}/tags`, { name })).data,
     onSuccess: () => {
       setTagText('');
-      queryClient.invalidateQueries({ queryKey: ['tasks', taskId] });
+      invalidateTask();
     },
   });
 
   const removeTagMutation = useMutation({
     mutationFn: async (tagId: string) => apiClient.delete(`/tasks/${taskId}/tags/${tagId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tasks', taskId] });
-    },
+    onSuccess: invalidateTask,
   });
 
   const approveMutation = useMutation({
@@ -250,7 +273,7 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
         open={!!taskId}
         onClose={onClose}
         title={taskQuery.data ? `Task #${taskQuery.data.sequenceNumber}` : 'Task details'}
-        maxWidth="max-w-2xl"
+        size="full"
       >
       {taskQuery.isLoading && (
         <div className="flex items-center gap-2 text-sm text-slate-500">
@@ -404,13 +427,20 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               )}
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Assignees</label>
-                <div className="max-h-32 overflow-y-auto rounded-md border border-slate-200 p-2">
+                <div
+                  className="max-h-32 overflow-y-auto rounded-md border border-slate-200 p-2"
+                  title={
+                    canEditOwnershipFields
+                      ? undefined
+                      : "Only this task's creator, a manager, or an admin can reassign it"
+                  }
+                >
                   {usersQuery.data?.map((u) => (
                     <label key={u.id} className="flex items-center gap-2 py-0.5 text-sm">
                       <input
                         type="checkbox"
                         checked={assigneeIds.includes(u.id)}
-                        disabled={isPendingChange}
+                        disabled={isPendingChange || !canEditOwnershipFields}
                         onChange={(e) =>
                           setAssigneeIds((prev) =>
                             e.target.checked
@@ -418,7 +448,7 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                               : prev.filter((id) => id !== u.id),
                           )
                         }
-                        className="h-3.5 w-3.5 rounded border-slate-300"
+                        className="h-3.5 w-3.5 rounded border-slate-300 disabled:opacity-50"
                       />
                       {u.name}
                     </label>
@@ -428,8 +458,14 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Manager</label>
                 <select
-                  {...register('managerId')}
-                  disabled={isPendingChange}
+                  {...register('managerId', {
+                    disabled: isPendingChange || !canEditOwnershipFields,
+                  })}
+                  title={
+                    canEditOwnershipFields
+                      ? undefined
+                      : "Only this task's creator, a manager, or an admin can change its manager"
+                  }
                   className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   {!taskQuery.data.managerId && <option value="">Select a manager</option>}
@@ -443,10 +479,25 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Project</label>
                 <select
-                  {...register('projectId')}
-                  className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                  {...register('projectId', { disabled: !canEditOwnershipFields })}
+                  title={
+                    canEditOwnershipFields
+                      ? undefined
+                      : "Only this task's creator, a manager, or an admin can move it to another project"
+                  }
+                  className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   <option value="">No project</option>
+                  {/* The current project may be outside this user's visible
+                      project list (e.g. an assignee who isn't a project
+                      member) — list it explicitly so the field still shows
+                      the truth instead of falling back to "No project". */}
+                  {taskQuery.data.project &&
+                    !projectsQuery.data?.some((p) => p.id === taskQuery.data!.project!.id) && (
+                      <option value={taskQuery.data.project.id}>
+                        {taskQuery.data.project.name}
+                      </option>
+                    )}
                   {projectsQuery.data?.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -455,15 +506,37 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 </select>
               </div>
               <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">Team</label>
+                <select
+                  {...register('teamId', { disabled: !canEditOwnershipFields })}
+                  title={
+                    canEditOwnershipFields
+                      ? undefined
+                      : "Only this task's creator, a manager, or an admin can change its team assignment"
+                  }
+                  className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-400"
+                >
+                  <option value="">No team</option>
+                  {teamsQuery.data?.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Every member of this team can see the task, in addition to any individual
+                  assignees.
+                </p>
+              </div>
+              <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Start date</label>
                 <input
                   type="date"
-                  {...register('startDate')}
-                  disabled={!canEditDates}
+                  {...register('startDate', { disabled: !canEditOwnershipFields })}
                   title={
-                    canEditDates
+                    canEditOwnershipFields
                       ? undefined
-                      : "Only this task's creator or an admin can change its dates"
+                      : "Only this task's creator, a manager, or an admin can change its dates"
                   }
                   className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-400"
                 />
@@ -472,12 +545,11 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 <label className="mb-1 block text-xs font-medium text-slate-600">Due date</label>
                 <input
                   type="date"
-                  {...register('dueDate')}
-                  disabled={!canEditDates}
+                  {...register('dueDate', { disabled: !canEditOwnershipFields })}
                   title={
-                    canEditDates
+                    canEditOwnershipFields
                       ? undefined
-                      : "Only this task's creator or an admin can change its dates"
+                      : "Only this task's creator, a manager, or an admin can change its dates"
                   }
                   className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm disabled:bg-slate-100 disabled:text-slate-400"
                 />

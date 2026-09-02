@@ -17,9 +17,10 @@ export const RANGE_OPTIONS: { value: AdminOverviewRange; label: string }[] = [
 
 interface AdminTaskOverviewProps {
   range: AdminOverviewRange;
+  onSelectTask?: (taskId: string) => void;
 }
 
-export function AdminTaskOverview({ range }: AdminTaskOverviewProps) {
+export function AdminTaskOverview({ range, onSelectTask }: AdminTaskOverviewProps) {
   const overviewQuery = useQuery({
     queryKey: ['dashboard', 'admin', 'tasks', range],
     queryFn: () => fetchAdminTaskOverview(range),
@@ -72,7 +73,11 @@ export function AdminTaskOverview({ range }: AdminTaskOverviewProps) {
               ) : (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {m.tasks.map((task) => (
-                    <TaskCard key={task.id} task={task} />
+                    <TaskCard
+                      key={task.id}
+                      task={task}
+                      onClick={onSelectTask ? () => onSelectTask(task.id) : undefined}
+                    />
                   ))}
                 </div>
               )}

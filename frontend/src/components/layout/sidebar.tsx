@@ -15,7 +15,7 @@ const NAV_ITEMS: { href: string; label: string; roles: Role[] | null }[] = [
   { href: '/projects', label: 'Projects', roles: null },
   { href: '/teams', label: 'Teams', roles: [Role.ADMIN, Role.TEAM_LEAD] },
   { href: '/admin', label: 'Admin Overview', roles: [Role.ADMIN, Role.TEAM_LEAD] },
-  { href: '/ask', label: 'Ask your data', roles: [Role.ADMIN, Role.TEAM_LEAD] },
+  { href: '/ask', label: 'Ask your data', roles: [Role.ADMIN] },
   { href: '/settings', label: 'Settings', roles: [Role.ADMIN] },
 ];
 

@@ -4,7 +4,7 @@ import { Task, TaskStatus } from '@/lib/types';
 import { DUE_STYLES, PRIORITY_STYLES, STATUS_LABELS, STATUS_ORDER, TYPE_LABELS, TYPE_STYLES, dueTone } from '@/lib/task-ui';
 import { Avatar } from '@/components/teams/avatar';
 import { format, parseISO } from 'date-fns';
-import { CheckCircle2, Sparkles } from 'lucide-react';
+import { CheckCircle2, Sparkles, Users } from 'lucide-react';
 import clsx from 'clsx';
 
 interface TaskCardProps {
@@ -18,7 +18,7 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
   const start = task.startDate ? parseISO(task.startDate) : null;
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+    <div className="min-w-0 shrink-0 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
       <button
         type="button"
         onClick={onClick}
@@ -26,7 +26,7 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
         className={clsx('block w-full text-left', onClick && 'cursor-pointer')}
       >
         <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-medium text-slate-900">
+          <p className="min-w-0 flex-1 break-words text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">
             <span className="mr-1 text-slate-400">#{task.sequenceNumber}</span>
             {task.title}
           </p>
@@ -51,6 +51,13 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
 
         {task.project && <p className="mt-1 truncate text-xs text-slate-500">{task.project.name}</p>}
 
+        {task.team && (
+          <p className="mt-1 flex min-w-0 items-center gap-1 text-xs font-medium text-blue-600">
+            <Users className="h-3 w-3 shrink-0" />
+            <span className="truncate">{task.team.name}</span>
+          </p>
+        )}
+
         {task.parentTask && (
           <p className="mt-1 truncate text-xs text-slate-400">
             &#8618; Subtask of {task.parentTask.title}
@@ -58,7 +65,7 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
         )}
 
         {task.status === 'BLOCKED' && task.blockedReason && (
-          <p className="mt-1.5 rounded bg-red-50 px-2 py-1 text-xs text-red-700">
+          <p className="mt-1.5 break-words rounded bg-red-50 px-2 py-1 text-xs text-red-700 [overflow-wrap:anywhere]">
             Blocked: {task.blockedReason}
           </p>
         )}
@@ -68,7 +75,7 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
             {task.tags.map((tag) => (
               <span
                 key={tag.id}
-                className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
+                className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600"
               >
                 {tag.name}
               </span>
@@ -113,13 +120,13 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
             </span>
           )}
           {task.manager && (
-            <span className="ml-auto truncate text-[11px] text-slate-400">
+            <span className="ml-auto min-w-0 max-w-full truncate text-[11px] text-slate-400">
               Mgr: {task.manager.name}
             </span>
           )}
           <span
             className={clsx(
-              'flex -space-x-1.5',
+              'flex shrink-0 -space-x-1.5',
               !task.manager && 'ml-auto',
             )}
           >

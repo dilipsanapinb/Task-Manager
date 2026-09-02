@@ -167,6 +167,10 @@ export interface Task {
   severity: BugSeverity | null;
   projectId: string | null;
   project?: Project | null;
+  // Team-level assignment — every member of this team can see the task,
+  // separate from (and in addition to) the individual assignees below.
+  teamId: string | null;
+  team?: { id: string; name: string } | null;
   assignees: { userId: string; user: User }[];
   creatorId: string;
   creator?: User;

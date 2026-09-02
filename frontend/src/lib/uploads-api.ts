@@ -1,4 +1,4 @@
-import { apiClient, resolveApiBaseUrl } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 
 export interface UploadedScreenshot {
   id: string;
@@ -6,11 +6,18 @@ export interface UploadedScreenshot {
 }
 
 /**
- * The upload endpoint returns a relative path (`/uploads/:id`) — resolved
- * here to an absolute URL because it gets embedded directly into markdown
- * (`![](url)`) and rendered via `dangerouslySetInnerHTML`, which never goes
- * through apiClient's baseURL/axios config.
+ * The upload endpoint returns a backend-relative path (`/uploads/:id`). We
+ * store it as a host-relative URL (`/api/uploads/:id`) — NOT an absolute
+ * `http://<host>:5001/...` — so it renders against whatever origin the viewer
+ * loaded the app from. Combined with the `/api/*` rewrite in next.config.ts
+ * (which proxies to the backend), the same stored URL works on localhost, over
+ * the LAN/Wi-Fi IP, and after the host's DHCP address changes. Baking an
+ * absolute host here is exactly what broke screenshots across devices before.
  */
+function toRelativeUploadUrl(backendPath: string): string {
+  return `/api${backendPath}`;
+}
+
 export async function uploadScreenshot(file: File): Promise<UploadedScreenshot> {
   const formData = new FormData();
   formData.append('file', file);
@@ -18,7 +25,7 @@ export async function uploadScreenshot(file: File): Promise<UploadedScreenshot> 
     '/uploads/screenshots',
     formData,
   );
-  return { id: data.id, url: `${resolveApiBaseUrl()}${data.url}` };
+  return { id: data.id, url: toRelativeUploadUrl(data.url) };
 }
 
 export async function uploadAvatar(file: File): Promise<UploadedScreenshot> {
@@ -28,5 +35,5 @@ export async function uploadAvatar(file: File): Promise<UploadedScreenshot> {
     '/uploads/avatars',
     formData,
   );
-  return { id: data.id, url: `${resolveApiBaseUrl()}${data.url}` };
+  return { id: data.id, url: toRelativeUploadUrl(data.url) };
 }
