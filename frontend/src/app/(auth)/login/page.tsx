@@ -9,6 +9,7 @@ import { isAxiosError } from 'axios';
 import { ListTodo } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
 import { loginRequest, registerRequest } from '@/lib/auth';
+import { PasswordInput } from '@/components/ui/password-input';
 
 const loginSchema = z.object({
   email: z.email('Enter a valid email address'),
@@ -135,9 +136,8 @@ export default function LoginPage() {
               <label htmlFor="login-password" className="mb-1 block text-sm font-medium text-slate-700">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="login-password"
-                type="password"
                 autoComplete="current-password"
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
                 placeholder="••••••••"
@@ -202,9 +202,8 @@ export default function LoginPage() {
               >
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="register-password"
-                type="password"
                 autoComplete="new-password"
                 className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
                 placeholder="At least 8 characters"

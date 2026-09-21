@@ -30,25 +30,27 @@ const TEAM_INCLUDE = {
 export class TeamsService {
   constructor(private prisma: PrismaService) {}
 
-  create(dto: CreateTeamDto) {
+  create(dto: CreateTeamDto, workspaceId: string) {
     return this.prisma.team.create({
       data: {
         name: dto.name,
         description: dto.description,
         leadId: dto.leadId,
+        workspaceId,
       },
       include: TEAM_INCLUDE,
     });
   }
 
-  findAll() {
+  findAll(workspaceId: string) {
     return this.prisma.team.findMany({
+      where: { workspaceId },
       include: TEAM_INCLUDE,
       orderBy: { name: 'asc' },
     });
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, workspaceId: string) {
     const team = await this.prisma.team.findUnique({
       where: { id },
       include: {
@@ -56,15 +58,15 @@ export class TeamsService {
         projects: true,
       },
     });
-    if (!team) {
+    if (!team || team.workspaceId !== workspaceId) {
       throw new NotFoundException('Team not found');
     }
     return team;
   }
 
-  private async getTeamOrThrow(id: string): Promise<Team> {
+  private async getTeamOrThrow(id: string, workspaceId: string): Promise<Team> {
     const team = await this.prisma.team.findUnique({ where: { id } });
-    if (!team) {
+    if (!team || team.workspaceId !== workspaceId) {
       throw new NotFoundException('Team not found');
     }
     return team;
@@ -82,7 +84,7 @@ export class TeamsService {
   }
 
   async update(id: string, dto: UpdateTeamDto, user: AuthUser) {
-    const team = await this.getTeamOrThrow(id);
+    const team = await this.getTeamOrThrow(id, user.workspaceId);
     this.assertCanManage(team, user);
     return this.prisma.team.update({
       where: { id },
@@ -96,7 +98,7 @@ export class TeamsService {
   }
 
   async addMember(id: string, dto: AddTeamMemberDto, user: AuthUser) {
-    const team = await this.getTeamOrThrow(id);
+    const team = await this.getTeamOrThrow(id, user.workspaceId);
     this.assertCanManage(team, user);
 
     const existing = await this.prisma.teamMember.findUnique({
@@ -108,17 +110,49 @@ export class TeamsService {
       });
     }
 
-    return this.findOne(id);
+    return this.findOne(id, user.workspaceId);
+  }
+
+  /**
+   * Deletes the team itself only. Users are never deleted: the membership rows
+   * are dropped, and projects/tasks that pointed at the team are detached
+   * (teamId -> null) so they survive as unassigned work rather than being
+   * cascaded away.
+   */
+  async remove(id: string, user: AuthUser) {
+    const team = await this.getTeamOrThrow(id, user.workspaceId);
+
+    const [detachedProjects, detachedTasks, removedMemberships] =
+      await this.prisma.$transaction([
+        this.prisma.project.updateMany({
+          where: { teamId: id },
+          data: { teamId: null },
+        }),
+        this.prisma.task.updateMany({
+          where: { teamId: id },
+          data: { teamId: null },
+        }),
+        this.prisma.teamMember.deleteMany({ where: { teamId: id } }),
+        this.prisma.team.delete({ where: { id } }),
+      ]);
+
+    return {
+      id: team.id,
+      name: team.name,
+      detachedProjects: detachedProjects.count,
+      detachedTasks: detachedTasks.count,
+      removedMemberships: removedMemberships.count,
+    };
   }
 
   async removeMember(id: string, userId: string, user: AuthUser) {
-    const team = await this.getTeamOrThrow(id);
+    const team = await this.getTeamOrThrow(id, user.workspaceId);
     this.assertCanManage(team, user);
 
     await this.prisma.teamMember.deleteMany({
       where: { teamId: id, userId },
     });
 
-    return this.findOne(id);
+    return this.findOne(id, user.workspaceId);
   }
 }

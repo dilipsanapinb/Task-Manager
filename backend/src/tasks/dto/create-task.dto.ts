@@ -8,7 +8,7 @@ import {
   IsOptional,
   IsString,
 } from 'class-validator';
-import { BugSeverity, Priority, TaskType } from '@prisma/client';
+import { BlockerCategory, BugSeverity, Priority, TaskType } from '@prisma/client';
 
 export class CreateTaskDto {
   @IsString()
@@ -18,6 +18,26 @@ export class CreateTaskDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @IsOptional()
+  @IsString()
+  background?: string;
+
+  @IsOptional()
+  @IsString()
+  acceptanceCriteria?: string;
+
+  @IsOptional()
+  @IsString()
+  dependencies?: string;
+
+  @IsOptional()
+  @IsString()
+  testingNotes?: string;
+
+  @IsOptional()
+  @IsString()
+  pullRequestUrl?: string;
 
   @IsOptional()
   @IsString()
@@ -74,4 +94,8 @@ export class CreateTaskDto {
   @IsOptional()
   @IsEnum(BugSeverity)
   severity?: BugSeverity;
+
+  @IsOptional()
+  @IsEnum(BlockerCategory)
+  blockerCategory?: BlockerCategory;
 }

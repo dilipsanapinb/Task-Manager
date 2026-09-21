@@ -17,11 +17,11 @@ export class AnalyticsController {
 
   @Get('cycle-time')
   getCycleTime(@CurrentUser() user: AuthUser) {
-    return this.analyticsService.getCycleTimeStats({ id: user.id, role: user.role as Role });
+    return this.analyticsService.getCycleTimeStats({ id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 
   @Get('velocity')
   getVelocity(@CurrentUser() user: AuthUser) {
-    return this.analyticsService.getVelocity({ id: user.id, role: user.role as Role });
+    return this.analyticsService.getVelocity({ id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 }

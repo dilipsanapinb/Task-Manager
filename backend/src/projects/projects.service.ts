@@ -48,6 +48,7 @@ const PROJECT_DETAIL_INCLUDE = {
 const EMPTY_TASK_COUNTS: Record<TaskStatus, number> = {
   BACKLOG: 0,
   TODO: 0,
+  RESEARCH: 0,
   IN_PROGRESS: 0,
   BLOCKED: 0,
   REVIEW: 0,
@@ -62,7 +63,7 @@ export class ProjectsService {
     private aiProviderService: AiProviderService,
   ) {}
 
-  create(dto: CreateProjectDto, ownerId: string) {
+  create(dto: CreateProjectDto, ownerId: string, workspaceId: string) {
     return this.prisma.project.create({
       data: {
         name: dto.name,
@@ -73,12 +74,13 @@ export class ProjectsService {
         startDate: dto.startDate ? new Date(dto.startDate) : undefined,
         dueDate: dto.dueDate ? new Date(dto.dueDate) : undefined,
         ownerId,
+        workspaceId,
       },
       include: PROJECT_LIST_INCLUDE,
     });
   }
 
-  findAll(actingUser: { id: string; role: Role }, teamId?: string) {
+  findAll(actingUser: { id: string; role: Role; workspaceId: string }, teamId?: string) {
     const teamFilter: Prisma.ProjectWhereInput = teamId ? { teamId } : {};
     const visibility: Prisma.ProjectWhereInput =
       actingUser.role === Role.ADMIN
@@ -93,18 +95,19 @@ export class ProjectsService {
           };
 
     return this.prisma.project.findMany({
-      where: { ...teamFilter, ...visibility },
+      // Workspace isolation is the outermost filter, ANDed with visibility.
+      where: { workspaceId: actingUser.workspaceId, ...teamFilter, ...visibility },
       include: PROJECT_LIST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async findOne(id: string, actingUser: { id: string; role: Role }) {
+  async findOne(id: string, actingUser: { id: string; role: Role; workspaceId: string }) {
     const project = await this.prisma.project.findUnique({
       where: { id },
       include: PROJECT_DETAIL_INCLUDE,
     });
-    if (!project) {
+    if (!project || project.workspaceId !== actingUser.workspaceId) {
       throw new NotFoundException('Project not found');
     }
     if (actingUser.role !== Role.ADMIN) {
@@ -193,8 +196,8 @@ export class ProjectsService {
    * — the AI only explains the numbers already computed above, it never
    * invents or adjusts the score itself.
    */
-  async getHealth(id: string) {
-    await this.getProjectOrThrow(id);
+  async getHealth(id: string, workspaceId: string) {
+    await this.getProjectOrThrow(id, workspaceId);
     const { score, status, signals } = await this.computeHealthScore(id);
 
     // Every on-demand health check also contributes a trend data point —
@@ -244,8 +247,8 @@ Signals:
    * the closest snapshot at least 7 days old — surfaces risk by trend
    * instead of only when someone happens to click "Check health".
    */
-  async getHealthTrend(id: string) {
-    await this.getProjectOrThrow(id);
+  async getHealthTrend(id: string, workspaceId: string) {
+    await this.getProjectOrThrow(id, workspaceId);
 
     const snapshots = await this.prisma.projectHealthSnapshot.findMany({
       where: { projectId: id },
@@ -326,9 +329,9 @@ Signals:
     return counts;
   }
 
-  private async getProjectOrThrow(id: string): Promise<Project> {
+  private async getProjectOrThrow(id: string, workspaceId: string): Promise<Project> {
     const project = await this.prisma.project.findUnique({ where: { id } });
-    if (!project) {
+    if (!project || project.workspaceId !== workspaceId) {
       throw new NotFoundException('Project not found');
     }
     return project;
@@ -349,7 +352,7 @@ Signals:
   }
 
   async update(id: string, dto: UpdateProjectDto, user: AuthUser) {
-    const project = await this.getProjectOrThrow(id);
+    const project = await this.getProjectOrThrow(id, user.workspaceId);
     await this.assertCanManage(project, user);
     return this.prisma.project.update({
       where: { id },
@@ -368,7 +371,7 @@ Signals:
   }
 
   async addMember(id: string, dto: AddProjectMemberDto, user: AuthUser) {
-    const project = await this.getProjectOrThrow(id);
+    const project = await this.getProjectOrThrow(id, user.workspaceId);
     await this.assertCanManage(project, user);
 
     const existing = await this.prisma.projectMember.findUnique({
@@ -380,17 +383,17 @@ Signals:
       });
     }
 
-    return this.findOne(id, { id: user.id, role: user.role as Role });
+    return this.findOne(id, { id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 
   async removeMember(id: string, userId: string, user: AuthUser) {
-    const project = await this.getProjectOrThrow(id);
+    const project = await this.getProjectOrThrow(id, user.workspaceId);
     await this.assertCanManage(project, user);
 
     await this.prisma.projectMember.deleteMany({
       where: { projectId: id, userId },
     });
 
-    return this.findOne(id, { id: user.id, role: user.role as Role });
+    return this.findOne(id, { id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 }

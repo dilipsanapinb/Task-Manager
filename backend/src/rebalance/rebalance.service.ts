@@ -32,7 +32,7 @@ export class RebalanceService {
     private aiProviderService: AiProviderService,
   ) {}
 
-  async getSuggestion(actingUser: { id: string; role: Role }): Promise<RebalanceSuggestion> {
+  async getSuggestion(actingUser: { id: string; role: Role; workspaceId: string }): Promise<RebalanceSuggestion> {
     const { members } = await this.dashboardService.getAdminDashboard(actingUser);
     const withActiveWork = members.filter((m) => m.activeCount > 0);
 
@@ -56,6 +56,7 @@ export class RebalanceService {
 
     const candidateTasks = await this.prisma.task.findMany({
       where: {
+        workspaceId: actingUser.workspaceId,
         assignees: { some: { userId: mostLoaded.user.id } },
         status: { not: TaskStatus.DONE },
       },

@@ -30,7 +30,7 @@ export class DashboardController {
 
   @Get('me')
   getMyDashboard(@CurrentUser() user: AuthUser) {
-    return this.dashboardService.getMyDashboard(user.id);
+    return this.dashboardService.getMyDashboard(user.id, user.workspaceId);
   }
 
   @Get('me/tasks')
@@ -45,6 +45,7 @@ export class DashboardController {
     }
     return this.dashboardService.getMyTasksByRange(
       user.id,
+      user.workspaceId,
       range as AdminOverviewRange,
     );
   }
@@ -55,6 +56,7 @@ export class DashboardController {
     return this.dashboardService.getAdminDashboard({
       id: user.id,
       role: user.role as Role,
+      workspaceId: user.workspaceId,
     });
   }
 
@@ -64,6 +66,7 @@ export class DashboardController {
     return this.dashboardService.getTeamProgress({
       id: user.id,
       role: user.role as Role,
+      workspaceId: user.workspaceId,
     });
   }
 
@@ -73,6 +76,7 @@ export class DashboardController {
     return this.dashboardService.getBlockers({
       id: user.id,
       role: user.role as Role,
+      workspaceId: user.workspaceId,
     });
   }
 
@@ -88,7 +92,7 @@ export class DashboardController {
       );
     }
     return this.dashboardService.getAdminTaskOverview(
-      { id: user.id, role: user.role as Role },
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
       range as AdminOverviewRange,
     );
   }

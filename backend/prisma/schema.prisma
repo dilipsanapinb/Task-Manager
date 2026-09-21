@@ -16,6 +16,7 @@ enum Role {
 enum TaskStatus {
   BACKLOG
   TODO
+  RESEARCH
   IN_PROGRESS
   BLOCKED
   REVIEW
@@ -64,6 +65,21 @@ enum TaskType {
   FEATURE
   BUG
   CHANGE
+  RESEARCH
+}
+
+// Why a task is stuck — captured when it's moved to BLOCKED, so the team can
+// see whether delays come from unclear requirements, technical difficulty,
+// external dependencies, context switching, or low confidence (per the team
+// plan's goal of identifying the actual causes of delay). Nullable; only
+// meaningful while blocked.
+enum BlockerCategory {
+  CLARITY
+  TECHNICAL
+  DEPENDENCY
+  CONTEXT_SWITCHING
+  CONFIDENCE
+  OTHER
 }
 
 // Skill/experience level — deliberately separate from Role (a permission
@@ -75,15 +91,74 @@ enum SeniorityLevel {
   INTERN
 }
 
+// Growth/progression stage — how much supervision a person needs, tracked
+// separately from both Role (permission) and SeniorityLevel (skill band).
+// Mirrors the team plan's progression: Dependent -> Guided -> Collaborative
+// -> Independent -> Module Owner. Nullable; not every account tracks it.
+enum DevelopmentStage {
+  DEPENDENT
+  GUIDED
+  COLLABORATIVE
+  INDEPENDENT
+  MODULE_OWNER
+}
+
+// A tenant boundary. Every team, project, and task belongs to exactly one
+// workspace, and all data access is scoped to the acting user's current
+// workspace. A user can be a member of several workspaces (WorkspaceMember)
+// and switch between them; admins may switch into any workspace. User's own
+// workspaceId is their home workspace, which they're always a member of.
+// The seeded "Developers" workspace (slug "developers", isDefault) is the
+// home for pre-existing users and new self-registrations.
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  isDefault Boolean  @default(false)
+  // Whether tasks here get a Definition-of-Done checklist: seeded on create
+  // (and on a copy into this workspace), and every item required before a
+  // task can be marked DONE. It's an engineering practice rather than a
+  // universal one, so a workspace opts in — off by default, on for the
+  // Developers workspace.
+  requireDefinitionOfDone Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  members  WorkspaceMember[]
+  teams    Team[]
+  projects Project[]
+  tasks    Task[]
+
+  @@map("workspaces")
+}
+
+// Which workspaces a user belongs to — one person can sit in several
+// departments. Always includes the user's home workspace (User.workspaceId).
+model WorkspaceMember {
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+  @@map("workspace_members")
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
   name         String
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id])
   role         Role     @default(MEMBER)
   customRoleId String?
   customRole   CustomRole? @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
   seniority    SeniorityLevel?
+  developmentStage DevelopmentStage?
   avatarUrl    String?
   skills       String[] @default([])
   isActive     Boolean  @default(true)
@@ -107,6 +182,9 @@ model User {
   notifications    Notification[]
   digests          Digest[]
   attachments      Attachment[]
+  ownedModuleAreas ModuleArea[]      @relation("ModuleAreaOwner")
+  moduleAreaMemberships ModuleAreaMember[]
+  workspaceMemberships  WorkspaceMember[]
 
   @@map("users")
 }
@@ -125,6 +203,8 @@ model CustomRole {
 
 model Team {
   id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id])
   name        String
   description String?
   leadId      String?
@@ -153,6 +233,8 @@ model TeamMember {
 
 model Project {
   id          String        @id @default(cuid())
+  workspaceId String
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id])
   name        String
   description String?
   status      ProjectStatus @default(PLANNED)
@@ -170,6 +252,7 @@ model Project {
   members ProjectMember[]
   tasks   Task[]
   healthSnapshots ProjectHealthSnapshot[]
+  moduleAreas ModuleArea[]
 
   @@map("projects")
 }
@@ -213,6 +296,8 @@ model Task {
   // conversation — the cuid `id` above stays the real identity/FK, this is
   // purely a display/lookup convenience.
   sequenceNumber   Int        @unique @default(autoincrement())
+  workspaceId      String
+  workspace        Workspace  @relation(fields: [workspaceId], references: [id])
   title            String
   description      String?
   status           TaskStatus @default(TODO)
@@ -236,7 +321,18 @@ model Task {
   startDate        DateTime?
   dueDate          DateTime?
   estimatedEffort  Float?
+  // Structured task-spec fields (Tier 1 "task readiness"). All optional and
+  // free-text/markdown like `description`. `acceptanceCriteria` is the one
+  // enforced: a task can't be assigned to an INTERN without it (see
+  // TasksService readiness gate).
+  background          String?
+  acceptanceCriteria  String?
+  dependencies        String?
+  testingNotes        String?
+  // Link to the GitHub (or other) pull request implementing this task.
+  pullRequestUrl      String?
   blockedReason    String?
+  blockerCategory  BlockerCategory?
   blockedAt        DateTime?
   aiGenerated      Boolean    @default(false)
   aiConfidence     Float?
@@ -249,10 +345,12 @@ model Task {
   comments      TaskComment[]
   activities    TaskActivity[]
   tags          TaskTag[]
+  checklistItems TaskChecklistItem[]
   aiInteractions AiInteraction[]
   aiSuggestions AiSuggestion[]
   notifications Notification[]
 
+  @@index([workspaceId])
   @@index([projectId])
   @@index([teamId])
   @@index([status])
@@ -297,6 +395,24 @@ model TaskTag {
 
   @@unique([taskId, name])
   @@map("task_tags")
+}
+
+// A single Definition-of-Done checklist item on a task. Seeded from a
+// per-TaskType template when the task is created (see TasksService), and the
+// task can't move to DONE until every item is checked. `position` preserves
+// the template order in the UI.
+model TaskChecklistItem {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label     String
+  isDone    Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([taskId])
+  @@map("task_checklist_items")
 }
 
 model AiInteraction {
@@ -431,4 +547,35 @@ model Attachment {
   createdAt    DateTime @default(now())
 
   @@map("attachments")
+}
+
+// A product area / module with a clear owner and supporting members — makes
+// "who owns what" first-class data (the team plan's ownership map), instead
+// of living only in a doc. Optionally tied to a project.
+model ModuleArea {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String?
+  owner       User?    @relation("ModuleAreaOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members ModuleAreaMember[]
+
+  @@map("module_areas")
+}
+
+model ModuleAreaMember {
+  id           String     @id @default(cuid())
+  moduleAreaId String
+  moduleArea   ModuleArea @relation(fields: [moduleAreaId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addedAt      DateTime   @default(now())
+
+  @@unique([moduleAreaId, userId])
+  @@map("module_area_members")
 }

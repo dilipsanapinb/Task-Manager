@@ -27,6 +27,24 @@ export function parseLocalDate(dateStr?: string): Date {
   return new Date(y, m - 1, d);
 }
 
+/**
+ * The working day immediately before `from` (local midnight), skipping
+ * weekends — so a Monday's "previous working day" is the prior Friday. Used
+ * by the standup, which discusses the last working day's activity.
+ */
+export function previousWorkingDay(from: Date): Date {
+  const d = new Date(from);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  const day = d.getDay(); // 0 = Sunday, 6 = Saturday
+  if (day === 0) {
+    d.setDate(d.getDate() - 2); // Sunday -> Friday
+  } else if (day === 6) {
+    d.setDate(d.getDate() - 1); // Saturday -> Friday
+  }
+  return d;
+}
+
 /** Start of the (Monday 00:00, server-local) week containing `date`. */
 export function getWeekStart(date: Date): Date {
   const d = new Date(date);

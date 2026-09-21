@@ -18,6 +18,6 @@ export class NlQueryController {
 
   @Post()
   ask(@Body() dto: AskQuestionDto, @CurrentUser() user: AuthUser) {
-    return this.nlQueryService.ask(dto.question, { id: user.id, role: user.role as Role });
+    return this.nlQueryService.ask(dto.question, { id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 }

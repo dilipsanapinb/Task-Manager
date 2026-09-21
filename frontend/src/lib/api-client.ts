@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { useAuthStore } from '@/store/auth-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
 
 const API_PORT = 5001;
 
@@ -25,6 +26,13 @@ apiClient.interceptors.request.use((config) => {
   const token = useAuthStore.getState().token;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  // Admin workspace switcher: when an admin has selected another workspace,
+  // send it so the backend scopes this request there. Ignored server-side
+  // for non-admins, so it's harmless to send.
+  const workspaceId = useWorkspaceStore.getState().currentWorkspaceId;
+  if (workspaceId) {
+    config.headers['X-Workspace-Id'] = workspaceId;
   }
   return config;
 });

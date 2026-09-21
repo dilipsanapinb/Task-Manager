@@ -5,10 +5,16 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserMinus, UserPlus } from 'lucide-react';
+import { Trash2, UserMinus, UserPlus } from 'lucide-react';
 import { Modal } from '@/components/teams/modal';
 import { Avatar } from '@/components/teams/avatar';
-import { fetchTeam, updateTeam, addTeamMember, removeTeamMember } from '@/lib/teams-api';
+import {
+  fetchTeam,
+  updateTeam,
+  addTeamMember,
+  removeTeamMember,
+  deleteTeam,
+} from '@/lib/teams-api';
 import { fetchUsers } from '@/lib/users-api';
 import { getErrorMessage } from '@/lib/error';
 import { useAuthStore } from '@/store/auth-store';
@@ -32,6 +38,8 @@ export function TeamDetailModal({ teamId, onClose }: TeamDetailModalProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [memberError, setMemberError] = useState<string | null>(null);
   const [selectedNewMember, setSelectedNewMember] = useState('');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const teamQuery = useQuery({
     queryKey: ['teams', teamId],
@@ -43,6 +51,8 @@ export function TeamDetailModal({ teamId, onClose }: TeamDetailModalProps) {
   const team = teamQuery.data;
   const canEdit =
     !!currentUser && (currentUser.role === Role.ADMIN || team?.leadId === currentUser.id);
+  // Deleting a whole team is admin-only, unlike editing it, which leads can do.
+  const canDelete = currentUser?.role === Role.ADMIN;
 
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
@@ -84,6 +94,19 @@ export function TeamDetailModal({ teamId, onClose }: TeamDetailModalProps) {
       setMemberError(null);
     },
     onError: (error) => setMemberError(getErrorMessage(error, 'Failed to remove member.')),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteTeam(teamId),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['teams', teamId] });
+      queryClient.invalidateQueries({ queryKey: ['teams'] });
+      // Projects and tasks lose their team assignment server-side.
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      onClose();
+    },
+    onError: (error) => setDeleteError(getErrorMessage(error, 'Failed to delete team.')),
   });
 
   const onSubmit = form.handleSubmit((values) => {
@@ -235,6 +258,53 @@ export function TeamDetailModal({ teamId, onClose }: TeamDetailModalProps) {
               </div>
             )}
           </div>
+
+          {canDelete && (
+            <div className="rounded-md border border-red-200 bg-red-50/50 p-3">
+              <h3 className="text-sm font-semibold text-slate-900">Delete team</h3>
+              <p className="mt-1 text-xs text-slate-600">
+                Removes this team only. Member accounts are kept, and their projects and
+                tasks stay — they just lose this team assignment.
+              </p>
+              {deleteError && (
+                <div className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {deleteError}
+                </div>
+              )}
+              {confirmingDelete ? (
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError(null);
+                      deleteMutation.mutate();
+                    }}
+                    disabled={deleteMutation.isPending}
+                    className="rounded-md bg-red-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {deleteMutation.isPending ? 'Deleting...' : `Yes, delete ${team.name}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={deleteMutation.isPending}
+                    className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="mt-3 flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete team
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Modal>

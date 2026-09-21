@@ -12,7 +12,13 @@ const PRIORITY_WEIGHT: Record<Priority, number> = {
   CRITICAL: 5,
 };
 const OVERDUE_PENALTY = 2;
-const TYPE_ORDER: TaskType[] = [TaskType.TASK, TaskType.FEATURE, TaskType.BUG, TaskType.CHANGE];
+const TYPE_ORDER: TaskType[] = [
+  TaskType.TASK,
+  TaskType.FEATURE,
+  TaskType.BUG,
+  TaskType.CHANGE,
+  TaskType.RESEARCH,
+];
 // The same task list is proportionally harder for someone less experienced —
 // scales the per-member score up for non-senior staff so workload
 // comparisons (admin table, assign-time suggestions, rebalance) account for
@@ -80,7 +86,7 @@ export class DashboardService {
     private usersService: UsersService,
   ) {}
 
-  async getMyDashboard(userId: string) {
+  async getMyDashboard(userId: string, workspaceId: string) {
     const { startOfToday, startOfTomorrow } = getDayBoundaries();
     const startOfWeek = getWeekStart(new Date());
 
@@ -91,6 +97,7 @@ export class DashboardService {
           // due-today — a task with no due date that's IN_PROGRESS still
           // belongs in today's view.
           where: {
+            workspaceId,
             assignees: { some: { userId } },
             status: { not: TaskStatus.DONE },
             OR: [
@@ -104,6 +111,7 @@ export class DashboardService {
         }),
         this.prisma.task.findMany({
           where: {
+            workspaceId,
             assignees: { some: { userId } },
             status: { not: TaskStatus.DONE },
             dueDate: { gte: startOfTomorrow },
@@ -114,6 +122,7 @@ export class DashboardService {
         }),
         this.prisma.task.findMany({
           where: {
+            workspaceId,
             assignees: { some: { userId } },
             status: { not: TaskStatus.DONE },
             dueDate: { lt: startOfToday },
@@ -122,17 +131,18 @@ export class DashboardService {
           orderBy: { dueDate: 'asc' },
         }),
         this.prisma.task.findMany({
-          where: { assignees: { some: { userId } }, status: TaskStatus.IN_PROGRESS },
+          where: { workspaceId, assignees: { some: { userId } }, status: TaskStatus.IN_PROGRESS },
           include: DASHBOARD_TASK_INCLUDE,
           orderBy: { updatedAt: 'desc' },
         }),
         this.prisma.task.findMany({
-          where: { assignees: { some: { userId } }, status: TaskStatus.BLOCKED },
+          where: { workspaceId, assignees: { some: { userId } }, status: TaskStatus.BLOCKED },
           include: DASHBOARD_TASK_INCLUDE,
           orderBy: { updatedAt: 'desc' },
         }),
         this.prisma.task.count({
           where: {
+            workspaceId,
             assignees: { some: { userId } },
             status: TaskStatus.DONE,
             updatedAt: { gte: startOfWeek },
@@ -149,7 +159,7 @@ export class DashboardService {
    * actively IN_PROGRESS tasks regardless of due date, mirroring the "Today"
    * section semantics.
    */
-  async getMyTasksByRange(userId: string, range: AdminOverviewRange) {
+  async getMyTasksByRange(userId: string, workspaceId: string, range: AdminOverviewRange) {
     const { from, to } = getRangeBoundaries(range);
     const dueDateInRange = { dueDate: { gte: from, lt: to } };
     const startDateInRange = { startDate: { gte: from, lt: to } };
@@ -160,6 +170,7 @@ export class DashboardService {
 
     const tasks = await this.prisma.task.findMany({
       where: {
+        workspaceId,
         assignees: { some: { userId } },
         status: { not: TaskStatus.DONE },
         OR: rangeCondition,
@@ -176,13 +187,16 @@ export class DashboardService {
    * (assign-time ranking) so the workload-score formula lives in exactly
    * one place.
    */
-  private async computeMemberWorkloads(actingUser: { id: string; role: Role }) {
+  private async computeMemberWorkloads(actingUser: { id: string; role: Role; workspaceId: string }) {
     const members = await this.usersService.findVisibleForManager(actingUser);
     const memberIds = members.map((m) => m.id);
 
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
-          where: { assignees: { some: { userId: { in: memberIds } } } },
+          where: {
+            workspaceId: actingUser.workspaceId,
+            assignees: { some: { userId: { in: memberIds } } },
+          },
           select: {
             assignees: { select: { userId: true } },
             status: true,
@@ -265,7 +279,7 @@ export class DashboardService {
     return { members, tasks, memberStats };
   }
 
-  async getAdminDashboard(actingUser: { id: string; role: Role }) {
+  async getAdminDashboard(actingUser: { id: string; role: Role; workspaceId: string }) {
     const { tasks, memberStats } = await this.computeMemberWorkloads(actingUser);
 
     const totals = memberStats.reduce(
@@ -303,12 +317,17 @@ export class DashboardService {
    * manually-typed Project.progress field, which nothing in this app keeps
    * in sync with actual task completion.
    */
-  async getTeamProgress(actingUser: { id: string; role: Role }) {
+  async getTeamProgress(actingUser: { id: string; role: Role; workspaceId: string }) {
     const { memberStats } = await this.computeMemberWorkloads(actingUser);
     const statsByUserId = new Map(memberStats.map((m) => [m.user.id, m]));
 
     const teams = await this.prisma.team.findMany({
-      where: actingUser.role === Role.ADMIN ? {} : { leadId: actingUser.id },
+      where: {
+        // Workspace isolation first, then the admin-sees-all vs lead-sees-own
+        // branch within that workspace.
+        workspaceId: actingUser.workspaceId,
+        ...(actingUser.role === Role.ADMIN ? {} : { leadId: actingUser.id }),
+      },
       include: {
         members: { select: { userId: true } },
         lead: { select: { id: true, name: true } },
@@ -350,13 +369,14 @@ export class DashboardService {
    * under every one of them, same attribution rule as everywhere else
    * multi-assignee touches a rollup.
    */
-  async getBlockers(actingUser: { id: string; role: Role }) {
+  async getBlockers(actingUser: { id: string; role: Role; workspaceId: string }) {
     const members = await this.usersService.findVisibleForManager(actingUser);
     const memberIds = members.map((m) => m.id);
 
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
           where: {
+            workspaceId: actingUser.workspaceId,
             status: TaskStatus.BLOCKED,
             assignees: { some: { userId: { in: memberIds } } },
           },
@@ -365,6 +385,7 @@ export class DashboardService {
             sequenceNumber: true,
             title: true,
             blockedReason: true,
+            blockerCategory: true,
             blockedAt: true,
             project: { select: { id: true, name: true } },
             assignees: {
@@ -385,6 +406,7 @@ export class DashboardService {
           sequenceNumber: number;
           title: string;
           reason: string | null;
+          category: (typeof tasks)[number]['blockerCategory'];
           blockedHours: number;
           project: { id: string; name: string } | null;
         }>;
@@ -405,6 +427,7 @@ export class DashboardService {
           sequenceNumber: task.sequenceNumber,
           title: task.title,
           reason: task.blockedReason,
+          category: task.blockerCategory,
           blockedHours,
           project: task.project,
         });
@@ -428,7 +451,7 @@ export class DashboardService {
    * unless that would leave no one eligible at all.
    */
   async suggestAssignee(
-    actingUser: { id: string; role: Role },
+    actingUser: { id: string; role: Role; workspaceId: string },
     params: { type?: TaskType; priority?: Priority; severity?: BugSeverity },
   ) {
     const { memberStats } = await this.computeMemberWorkloads(actingUser);
@@ -483,7 +506,7 @@ export class DashboardService {
    * the actual tasks so an admin can see who has what due when.
    */
   async getAdminTaskOverview(
-    actingUser: { id: string; role: Role },
+    actingUser: { id: string; role: Role; workspaceId: string },
     range: AdminOverviewRange,
   ) {
     const members = await this.usersService.findVisibleForManager(actingUser);
@@ -503,6 +526,7 @@ export class DashboardService {
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
           where: {
+            workspaceId: actingUser.workspaceId,
             assignees: { some: { userId: { in: memberIds } } },
             status: { not: TaskStatus.DONE },
             OR: rangeCondition,

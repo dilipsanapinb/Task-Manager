@@ -12,6 +12,7 @@ import { Avatar } from '@/components/teams/avatar';
 import { SENIORITY_LABELS, SENIORITY_STYLES } from '@/lib/user-ui';
 import { format, parseISO } from 'date-fns';
 import { Camera, Check, Loader2, Pencil, X } from 'lucide-react';
+import { PasswordInput } from '@/components/ui/password-input';
 
 export default function ProfilePage() {
   const user = useAuthStore((s) => s.user);
@@ -269,39 +270,39 @@ export default function ProfilePage() {
         >
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Current password</label>
-            <input
-              type="password"
+            <PasswordInput
               value={currentPassword}
               onChange={(e) => {
                 setCurrentPassword(e.target.value);
                 setPasswordSuccess(false);
               }}
-              className="w-full max-w-sm rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+              wrapperClassName="max-w-sm"
+              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">New password</label>
-            <input
-              type="password"
+            <PasswordInput
               value={newPassword}
               onChange={(e) => {
                 setNewPassword(e.target.value);
                 setPasswordSuccess(false);
               }}
               placeholder="At least 8 characters"
-              className="w-full max-w-sm rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+              wrapperClassName="max-w-sm"
+              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Confirm new password</label>
-            <input
-              type="password"
+            <PasswordInput
               value={confirmPassword}
               onChange={(e) => {
                 setConfirmPassword(e.target.value);
                 setPasswordSuccess(false);
               }}
-              className="w-full max-w-sm rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+              wrapperClassName="max-w-sm"
+              className="rounded-md border border-slate-200 px-3 py-1.5 text-sm"
             />
             {passwordsMismatch && (
               <p className="mt-1 text-xs text-red-600">Passwords don&apos;t match.</p>

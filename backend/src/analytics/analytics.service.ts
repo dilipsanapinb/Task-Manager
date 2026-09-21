@@ -38,7 +38,7 @@ export class AnalyticsService {
    * Shared by both cycle-time and velocity so "when did this become DONE"
    * is computed once, consistently.
    */
-  private async getCompletedTasks(actingUser: { id: string; role: Role }): Promise<{
+  private async getCompletedTasks(actingUser: { id: string; role: Role; workspaceId: string }): Promise<{
     members: { id: string; name: string }[];
     completed: CompletedTask[];
   }> {
@@ -47,7 +47,11 @@ export class AnalyticsService {
 
     const doneTasks = memberIds.length
       ? await this.prisma.task.findMany({
-          where: { assignees: { some: { userId: { in: memberIds } } }, status: TaskStatus.DONE },
+          where: {
+            workspaceId: actingUser.workspaceId,
+            assignees: { some: { userId: { in: memberIds } } },
+            status: TaskStatus.DONE,
+          },
           select: {
             id: true,
             createdAt: true,
@@ -99,7 +103,7 @@ export class AnalyticsService {
     return { members, completed };
   }
 
-  async getCycleTimeStats(actingUser: { id: string; role: Role }) {
+  async getCycleTimeStats(actingUser: { id: string; role: Role; workspaceId: string }) {
     const { members, completed } = await this.getCompletedTasks(actingUser);
     const memberById = new Map(members.map((m) => [m.id, m]));
 
@@ -168,7 +172,7 @@ export class AnalyticsService {
     };
   }
 
-  async getVelocity(actingUser: { id: string; role: Role }) {
+  async getVelocity(actingUser: { id: string; role: Role; workspaceId: string }) {
     const { members, completed } = await this.getCompletedTasks(actingUser);
     const memberById = new Map(members.map((m) => [m.id, m]));
     const weekStarts = getRecentWeekStarts(TREND_WEEKS);

@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchTodayDigest } from '@/lib/digest-api';
 import { getErrorMessage } from '@/lib/error';
 import { renderMarkdownSafely } from '@/lib/markdown';
+import { useAuthStore } from '@/store/auth-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
 import { format, parseISO } from 'date-fns';
 import { Loader2, RefreshCw, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
@@ -23,13 +25,24 @@ function SignalChip({ label, count }: { label: string; count: number }) {
 
 export function DailyBriefing() {
   const queryClient = useQueryClient();
+  // The digest is workspace-specific: an admin viewing another workspace via
+  // the switcher must see THAT workspace's digest, not the home one. Keying
+  // the query by the effective workspace id gives each workspace its own
+  // cache entry, so switching shows a clean loading state instead of the
+  // previous workspace's stale digest while the (slow, AI-generated) new one
+  // is fetched. Falls back to the user's home workspace when no override.
+  const homeWorkspaceId = useAuthStore((s) => s.user?.workspaceId ?? '');
+  const currentWorkspaceId = useWorkspaceStore((s) => s.currentWorkspaceId);
+  const effectiveWorkspaceId = currentWorkspaceId ?? homeWorkspaceId;
+  const digestKey = ['digest', 'today', effectiveWorkspaceId];
+
   const digestQuery = useQuery({
-    queryKey: ['digest', 'today'],
+    queryKey: digestKey,
     queryFn: () => fetchTodayDigest(),
   });
   const regenerateMutation = useMutation({
     mutationFn: () => fetchTodayDigest(true),
-    onSuccess: (data) => queryClient.setQueryData(['digest', 'today'], data),
+    onSuccess: (data) => queryClient.setQueryData(digestKey, data),
   });
   const data = digestQuery.data;
 

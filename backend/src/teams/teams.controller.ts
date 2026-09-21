@@ -26,18 +26,18 @@ export class TeamsController {
 
   @Post()
   @Roles(Role.ADMIN)
-  create(@Body() dto: CreateTeamDto) {
-    return this.teamsService.create(dto);
+  create(@Body() dto: CreateTeamDto, @CurrentUser() user: AuthUser) {
+    return this.teamsService.create(dto, user.workspaceId);
   }
 
   @Get()
-  findAll() {
-    return this.teamsService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.teamsService.findAll(user.workspaceId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.teamsService.findOne(id);
+  findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.teamsService.findOne(id, user.workspaceId);
   }
 
   @Patch(':id')
@@ -47,6 +47,12 @@ export class TeamsController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.teamsService.update(id, dto, user);
+  }
+
+  @Delete(':id')
+  @Roles(Role.ADMIN)
+  remove(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.teamsService.remove(id, user);
   }
 
   @Post(':id/members')

@@ -1,4 +1,23 @@
-import { BugSeverity, Priority, TaskStatus, TaskType } from '@/lib/types';
+import { BlockerCategory, BugSeverity, Priority, Task, TaskStatus, TaskType } from '@/lib/types';
+
+/**
+ * Where a task sits between being handed to a manager and someone actually
+ * doing it:
+ *   awaiting  — handed over, but nobody is on it yet
+ *   self      — the manager took it on themselves
+ *   delegated — passed on to someone else
+ *   none      — no manager, so there's nothing to hand on
+ * Derived from the assignees rather than stored, so it can never drift out of
+ * step with who is actually on the task.
+ */
+export type DelegationState = 'awaiting' | 'self' | 'delegated' | 'none';
+
+export function delegationState(task: Task): DelegationState {
+  if (!task.managerId) return 'none';
+  const assignees = task.assignees ?? [];
+  if (assignees.length === 0) return 'awaiting';
+  return assignees.every((a) => a.userId === task.managerId) ? 'self' : 'delegated';
+}
 
 export const PRIORITY_STYLES: Record<Priority, string> = {
   LOW: 'bg-slate-100 text-slate-600',
@@ -29,6 +48,7 @@ export const TYPE_LABELS: Record<TaskType, string> = {
   FEATURE: 'Feature',
   BUG: 'Bug',
   CHANGE: 'Change',
+  RESEARCH: 'Research',
 };
 
 export const TYPE_STYLES: Record<TaskType, string> = {
@@ -36,9 +56,54 @@ export const TYPE_STYLES: Record<TaskType, string> = {
   FEATURE: 'bg-blue-100 text-blue-700',
   BUG: 'bg-red-100 text-red-700',
   CHANGE: 'bg-violet-100 text-violet-700',
+  RESEARCH: 'bg-teal-100 text-teal-700',
 };
 
-export const TYPE_ORDER: TaskType[] = ['TASK', 'FEATURE', 'BUG', 'CHANGE'];
+export const TYPE_ORDER: TaskType[] = ['TASK', 'FEATURE', 'BUG', 'CHANGE', 'RESEARCH'];
+
+export const BLOCKER_CATEGORY_LABELS: Record<BlockerCategory, string> = {
+  CLARITY: 'Unclear requirements',
+  TECHNICAL: 'Technical difficulty',
+  DEPENDENCY: 'External dependency',
+  CONTEXT_SWITCHING: 'Context switching',
+  CONFIDENCE: 'Needs confidence/guidance',
+  OTHER: 'Other',
+};
+
+export const BLOCKER_CATEGORY_ORDER: BlockerCategory[] = [
+  'CLARITY',
+  'TECHNICAL',
+  'DEPENDENCY',
+  'CONTEXT_SWITCHING',
+  'CONFIDENCE',
+  'OTHER',
+];
+
+// Markdown scaffold inserted into a research task's description — the team
+// plan's research framework (section 12) as fillable headings.
+export const RESEARCH_TEMPLATE = `## Problem
+_What problem are we trying to solve?_
+
+## Existing solutions
+_How do competitors or open-source projects solve this?_
+
+## Possible approaches
+_Describe the different technical approaches._
+
+## Technical analysis
+_Architecture, technology, dependencies, complexity, implementation effort._
+
+## Advantages
+_Benefits of each approach._
+
+## Limitations
+_Risks, disadvantages, implementation challenges._
+
+## Recommendation
+_The most suitable approach and why._
+
+## Proof of concept
+_Where appropriate, link or describe a small PoC._`;
 
 // End-date urgency tone, computed from how many days are left until the due
 // date (relative to local midnight). Overdue → dark red, due today/tomorrow →
@@ -68,6 +133,7 @@ export const DUE_STYLES: Record<DueTone, string> = {
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   BACKLOG: 'Backlog',
   TODO: 'To Do',
+  RESEARCH: 'Research',
   IN_PROGRESS: 'In Progress',
   BLOCKED: 'Blocked',
   REVIEW: 'Review',
@@ -78,6 +144,7 @@ export const STATUS_LABELS: Record<TaskStatus, string> = {
 export const STATUS_ORDER: TaskStatus[] = [
   'BACKLOG',
   'TODO',
+  'RESEARCH',
   'IN_PROGRESS',
   'BLOCKED',
   'REVIEW',

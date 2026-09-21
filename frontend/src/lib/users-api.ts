@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/api-client';
-import type { Role, SeniorityLevel, User } from '@/lib/types';
+import type { DevelopmentStage, Role, SeniorityLevel, User } from '@/lib/types';
 
 export async function fetchUsers(): Promise<User[]> {
   return apiClient.get('/users').then((r) => r.data);
@@ -13,7 +13,9 @@ export async function createUser(input: {
   role: Role;
   customRoleId?: string | null;
   seniority?: SeniorityLevel | null;
+  developmentStage?: DevelopmentStage | null;
   managerId?: string | null;
+  workspaceId?: string | null;
 }): Promise<User> {
   return apiClient.post('/users', input).then((r) => r.data);
 }
@@ -26,8 +28,10 @@ export async function updateUser(
     role?: Role;
     customRoleId?: string | null;
     seniority?: SeniorityLevel | null;
+    developmentStage?: DevelopmentStage | null;
     managerId?: string | null;
     isActive?: boolean;
+    workspaceId?: string | null;
   },
 ): Promise<User> {
   return apiClient.patch(`/users/${id}`, input).then((r) => r.data);

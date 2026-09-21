@@ -19,16 +19,41 @@ export class MinioService implements OnModuleInit {
     });
   }
 
-  /** Idempotent — creates the bucket on first boot, no-op after that. */
+  /**
+   * Idempotent — creates the bucket on first boot, no-op after that.
+   *
+   * MinIO is only needed for screenshot uploads, so a connectivity problem
+   * here must NEVER crash the whole API on boot (which would take down tasks,
+   * dashboards, everything). We swallow and log any error; the bucket check is
+   * retried lazily on the first upload via ensureBucket(). A raw "socket hang
+   * up" from the minio client can otherwise surface as an unhandled error and
+   * kill the process, so every call is guarded.
+   */
   async onModuleInit() {
-    const exists = await this.client.bucketExists(this.bucket).catch(() => false);
-    if (!exists) {
-      await this.client.makeBucket(this.bucket);
-      this.logger.log(`Created MinIO bucket "${this.bucket}"`);
+    await this.ensureBucket();
+  }
+
+  private bucketReady = false;
+
+  private async ensureBucket(): Promise<void> {
+    if (this.bucketReady) return;
+    try {
+      const exists = await this.client.bucketExists(this.bucket);
+      if (!exists) {
+        await this.client.makeBucket(this.bucket);
+        this.logger.log(`Created MinIO bucket "${this.bucket}"`);
+      }
+      this.bucketReady = true;
+    } catch (err) {
+      this.logger.warn(
+        `MinIO not reachable at boot (${(err as Error).message}). Uploads will retry lazily.`,
+      );
     }
   }
 
   async putObject(key: string, buffer: Buffer, mimeType: string): Promise<void> {
+    // Retry the one-time bucket bootstrap in case MinIO was down at app boot.
+    await this.ensureBucket();
     await this.client.putObject(this.bucket, key, buffer, buffer.length, {
       'Content-Type': mimeType,
     });

@@ -22,7 +22,14 @@ import { TaskDetailModal } from '@/components/tasks/task-detail-modal';
 import { StatusChangeDialog } from '@/components/tasks/status-change-dialog';
 import { getErrorMessage } from '@/lib/error';
 import { AdminTaskOverview, RANGE_OPTIONS } from '@/components/admin/task-overview';
-import { PRIORITY_ORDER, STATUS_LABELS, STATUS_ORDER, TYPE_LABELS, TYPE_ORDER } from '@/lib/task-ui';
+import {
+  BLOCKER_CATEGORY_LABELS,
+  PRIORITY_ORDER,
+  STATUS_LABELS,
+  STATUS_ORDER,
+  TYPE_LABELS,
+  TYPE_ORDER,
+} from '@/lib/task-ui';
 import { fetchTeams } from '@/lib/teams-api';
 import { fetchBlockers } from '@/lib/admin-api';
 import { SENIORITY_LABELS, SENIORITY_STYLES } from '@/lib/user-ui';
@@ -48,6 +55,8 @@ function TasksBoard() {
   const isManager = user?.role === Role.ADMIN || user?.role === Role.TEAM_LEAD;
   const isAdmin = user?.role === Role.ADMIN;
   const [assigneeId, setAssigneeId] = useState('');
+  const [managerId, setManagerId] = useState('');
+  const [delegation, setDelegation] = useState('');
   const [teamId, setTeamId] = useState('');
   const [projectId, setProjectId] = useState('');
   const [priority, setPriority] = useState('');
@@ -96,10 +105,12 @@ function TasksBoard() {
   });
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', { assigneeId, teamId, projectId, priority, type }],
+    queryKey: ['tasks', { assigneeId, managerId, delegation, teamId, projectId, priority, type }],
     queryFn: async () => {
       const params: Record<string, string> = {};
       if (assigneeId) params.assigneeId = assigneeId;
+      if (managerId) params.managerId = managerId;
+      if (delegation) params.delegation = delegation;
       if (teamId) params.teamId = teamId;
       if (projectId) params.projectId = projectId;
       if (priority) params.priority = priority;
@@ -170,6 +181,7 @@ function TasksBoard() {
     const map: Record<TaskStatus, Task[]> = {
       BACKLOG: [],
       TODO: [],
+      RESEARCH: [],
       IN_PROGRESS: [],
       BLOCKED: [],
       REVIEW: [],
@@ -310,6 +322,11 @@ function TasksBoard() {
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-500">
                       {b.project && <span>{b.project.name}</span>}
+                      {b.category && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">
+                          {BLOCKER_CATEGORY_LABELS[b.category]}
+                        </span>
+                      )}
                       {b.reason && <span className="text-red-600">{b.reason}</span>}
                     </div>
                   </button>
@@ -387,11 +404,37 @@ function TasksBoard() {
                 className={filterSelectClass}
               >
                 <option value="">All assignees</option>
+                <option value="none">— Unassigned —</option>
                 {usersQuery.data?.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
                   </option>
                 ))}
+              </select>
+            )}
+            {isManager && (
+              <select
+                value={managerId}
+                onChange={(e) => setManagerId(e.target.value)}
+                className={filterSelectClass}
+              >
+                <option value="">All managers</option>
+                <option value="none">— No manager —</option>
+                {usersQuery.data?.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {isManager && (
+              <select
+                value={delegation}
+                onChange={(e) => setDelegation(e.target.value)}
+                className={filterSelectClass}
+              >
+                <option value="">Any delegation</option>
+                <option value="awaiting">Awaiting delegation</option>
               </select>
             )}
             <select
@@ -400,6 +443,7 @@ function TasksBoard() {
               className={filterSelectClass}
             >
               <option value="">All teams</option>
+              <option value="none">— No team —</option>
               {teamsQuery.data?.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -412,6 +456,7 @@ function TasksBoard() {
               className={filterSelectClass}
             >
               <option value="">All projects</option>
+              <option value="none">— No project —</option>
               {projectsQuery.data?.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}

@@ -90,7 +90,7 @@ export class NlQueryService {
     private aiProviderService: AiProviderService,
   ) {}
 
-  async ask(question: string, actingUser: { id: string; role: Role }) {
+  async ask(question: string, actingUser: { id: string; role: Role; workspaceId: string }) {
     const currentDate = formatLocalDate(new Date());
     const systemPrompt = `You are a data assistant for a team lead using TeamPulse. Today's date is ${currentDate}. Answer the user's question about their team's tasks and projects by calling the available tools to fetch real data — never invent numbers, task titles, or names. If a tool returns no data relevant to the question, say so plainly rather than guessing. Prefer calling multiple tools if the question needs it (e.g. resolving a project name via list_projects before get_project_health). Keep your final answer concise and in plain English, using markdown for lists where it helps readability. Cite specific people, task titles, and numbers from the tool results.`;
 
@@ -102,7 +102,7 @@ export class NlQueryService {
   private async executeTool(
     name: string,
     args: Record<string, unknown>,
-    actingUser: { id: string; role: Role },
+    actingUser: { id: string; role: Role; workspaceId: string },
   ): Promise<unknown> {
     switch (name) {
       case 'get_workload_summary':
@@ -122,22 +122,26 @@ export class NlQueryService {
           actingUser,
         );
       case 'list_projects':
-        return this.listProjects();
+        return this.listProjects(actingUser.workspaceId);
       case 'get_project_health':
-        return this.getProjectHealthByName(String(args.project_name ?? ''));
+        return this.getProjectHealthByName(String(args.project_name ?? ''), actingUser.workspaceId);
       default:
         return { error: `Unknown tool: ${name}` };
     }
   }
 
-  private async getBlockedTasks(actingUser: { id: string; role: Role }) {
+  private async getBlockedTasks(actingUser: { id: string; role: Role; workspaceId: string }) {
     const members = await this.usersService.findVisibleForManager(actingUser);
     const memberIds = members.map((m) => m.id);
     const memberById = new Map(members.map((m) => [m.id, m.name]));
 
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
-          where: { assignees: { some: { userId: { in: memberIds } } }, status: TaskStatus.BLOCKED },
+          where: {
+            workspaceId: actingUser.workspaceId,
+            assignees: { some: { userId: { in: memberIds } } },
+            status: TaskStatus.BLOCKED,
+          },
           select: {
             title: true,
             assignees: { select: { userId: true } },
@@ -156,7 +160,7 @@ export class NlQueryService {
     }));
   }
 
-  private async getOverdueTasks(actingUser: { id: string; role: Role }) {
+  private async getOverdueTasks(actingUser: { id: string; role: Role; workspaceId: string }) {
     const members = await this.usersService.findVisibleForManager(actingUser);
     const memberIds = members.map((m) => m.id);
     const memberById = new Map(members.map((m) => [m.id, m.name]));
@@ -165,6 +169,7 @@ export class NlQueryService {
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
           where: {
+            workspaceId: actingUser.workspaceId,
             assignees: { some: { userId: { in: memberIds } } },
             status: { not: TaskStatus.DONE },
             dueDate: { lt: now },
@@ -190,7 +195,7 @@ export class NlQueryService {
   private async getCompletedTasks(
     fromDateStr: string,
     toDateStr: string,
-    actingUser: { id: string; role: Role },
+    actingUser: { id: string; role: Role; workspaceId: string },
   ) {
     if (!fromDateStr || !toDateStr) {
       return { error: 'from_date and to_date are required' };
@@ -207,6 +212,7 @@ export class NlQueryService {
     const tasks = memberIds.length
       ? await this.prisma.task.findMany({
           where: {
+            workspaceId: actingUser.workspaceId,
             assignees: { some: { userId: { in: memberIds } } },
             status: TaskStatus.DONE,
             updatedAt: { gte: from, lt: to },
@@ -230,19 +236,23 @@ export class NlQueryService {
     };
   }
 
-  private listProjects() {
+  private listProjects(workspaceId: string) {
     return this.prisma.project.findMany({
+      where: { workspaceId },
       select: { id: true, name: true, status: true },
       orderBy: { name: 'asc' },
     });
   }
 
-  private async getProjectHealthByName(projectName: string) {
+  private async getProjectHealthByName(projectName: string, workspaceId: string) {
     if (!projectName.trim()) {
       return { error: 'project_name is required' };
     }
     const needle = projectName.trim().toLowerCase();
-    const projects = await this.prisma.project.findMany({ select: { id: true, name: true } });
+    const projects = await this.prisma.project.findMany({
+      where: { workspaceId },
+      select: { id: true, name: true },
+    });
 
     const exact = projects.filter((p) => p.name.trim().toLowerCase() === needle);
     const partial = projects.filter((p) => {
@@ -262,7 +272,7 @@ export class NlQueryService {
       };
     }
 
-    const health = await this.projectsService.getHealth(matches[0].id);
+    const health = await this.projectsService.getHealth(matches[0].id, workspaceId);
     return { project: matches[0].name, ...health };
   }
 }

@@ -15,6 +15,7 @@ const ESCALATION_DELAY_AFTER_NUDGE_DAYS = 2; // stale: nudge at 3d -> escalate a
 const ESCALATION_SENIORITIES: SeniorityLevel[] = [SeniorityLevel.INTERN, SeniorityLevel.JUNIOR];
 const ACTIVE_STATUSES: TaskStatus[] = [
   TaskStatus.TODO,
+  TaskStatus.RESEARCH,
   TaskStatus.IN_PROGRESS,
   TaskStatus.REVIEW,
   TaskStatus.TESTING,

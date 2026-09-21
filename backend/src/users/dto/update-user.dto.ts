@@ -1,5 +1,5 @@
 import { IsBoolean, IsEnum, IsOptional, IsString } from 'class-validator';
-import { Role, SeniorityLevel } from '@prisma/client';
+import { DevelopmentStage, Role, SeniorityLevel } from '@prisma/client';
 
 export class UpdateUserDto {
   @IsOptional()
@@ -19,10 +19,20 @@ export class UpdateUserDto {
   seniority?: SeniorityLevel;
 
   @IsOptional()
+  @IsEnum(DevelopmentStage)
+  developmentStage?: DevelopmentStage;
+
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 
   @IsOptional()
   @IsString()
   managerId?: string;
+
+  // Change a user's home workspace (admin only). Other memberships are kept;
+  // add/remove those through /workspaces/:id/users.
+  @IsOptional()
+  @IsString()
+  workspaceId?: string;
 }

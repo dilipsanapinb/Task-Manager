@@ -1,5 +1,5 @@
 import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
-import { Role, SeniorityLevel } from '@prisma/client';
+import { DevelopmentStage, Role, SeniorityLevel } from '@prisma/client';
 
 export class CreateUserDto {
   @IsEmail()
@@ -26,6 +26,16 @@ export class CreateUserDto {
   seniority?: SeniorityLevel;
 
   @IsOptional()
+  @IsEnum(DevelopmentStage)
+  developmentStage?: DevelopmentStage;
+
+  @IsOptional()
   @IsString()
   managerId?: string;
+
+  // Which workspace to create the user in (admin only). Defaults to the
+  // seeded default workspace when omitted.
+  @IsOptional()
+  @IsString()
+  workspaceId?: string;
 }

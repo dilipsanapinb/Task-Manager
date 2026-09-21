@@ -28,29 +28,36 @@ export class ProjectsController {
   @Post()
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
   create(@Body() dto: CreateProjectDto, @CurrentUser() user: AuthUser) {
-    return this.projectsService.create(dto, user.id);
+    return this.projectsService.create(dto, user.id, user.workspaceId);
   }
 
   @Get()
   findAll(@CurrentUser() user: AuthUser, @Query('teamId') teamId?: string) {
-    return this.projectsService.findAll({ id: user.id, role: user.role as Role }, teamId);
+    return this.projectsService.findAll(
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
+      teamId,
+    );
   }
 
   @Get(':id')
   findOne(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    return this.projectsService.findOne(id, { id: user.id, role: user.role as Role });
+    return this.projectsService.findOne(id, {
+      id: user.id,
+      role: user.role as Role,
+      workspaceId: user.workspaceId,
+    });
   }
 
   @Get(':id/health')
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
-  getHealth(@Param('id') id: string) {
-    return this.projectsService.getHealth(id);
+  getHealth(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.projectsService.getHealth(id, user.workspaceId);
   }
 
   @Get(':id/health-trend')
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
-  getHealthTrend(@Param('id') id: string) {
-    return this.projectsService.getHealthTrend(id);
+  getHealthTrend(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.projectsService.getHealthTrend(id, user.workspaceId);
   }
 
   @Patch(':id')

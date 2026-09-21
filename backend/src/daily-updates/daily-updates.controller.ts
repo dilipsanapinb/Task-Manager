@@ -22,14 +22,14 @@ export class DailyUpdatesController {
 
   @Get('me')
   getMine(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
-    return this.dailyUpdatesService.getMine(user.id, date);
+    return this.dailyUpdatesService.getMine(user.id, user.workspaceId, date);
   }
 
   @Get()
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
   getTeamUpdates(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
     return this.dailyUpdatesService.getTeamUpdates(
-      { id: user.id, role: user.role as Role },
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
       date,
     );
   }
@@ -38,7 +38,7 @@ export class DailyUpdatesController {
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
   generateStandup(@CurrentUser() user: AuthUser, @Query('date') date?: string) {
     return this.dailyUpdatesService.generateStandup(
-      { id: user.id, role: user.role as Role },
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
       date,
     );
   }

@@ -35,7 +35,9 @@ export class DigestCronService {
   private async generateDigests() {
     const managers = await this.prisma.user.findMany({
       where: { isActive: true, role: { in: [Role.ADMIN, Role.TEAM_LEAD] } },
-      select: { id: true, role: true },
+      // workspaceId included so each manager's digest is generated for their
+      // own (home) workspace.
+      select: { id: true, role: true, workspaceId: true },
     });
     const today = parseLocalDate();
 

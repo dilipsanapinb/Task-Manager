@@ -14,6 +14,17 @@ export const SeniorityLevel = {
 } as const;
 export type SeniorityLevel = (typeof SeniorityLevel)[keyof typeof SeniorityLevel];
 
+// Growth/progression stage — how much supervision a person needs. Separate
+// from both Role and SeniorityLevel.
+export const DevelopmentStage = {
+  DEPENDENT: 'DEPENDENT',
+  GUIDED: 'GUIDED',
+  COLLABORATIVE: 'COLLABORATIVE',
+  INDEPENDENT: 'INDEPENDENT',
+  MODULE_OWNER: 'MODULE_OWNER',
+} as const;
+export type DevelopmentStage = (typeof DevelopmentStage)[keyof typeof DevelopmentStage];
+
 export const ChangeApproval = {
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
@@ -34,12 +45,25 @@ export const TaskType = {
   FEATURE: 'FEATURE',
   BUG: 'BUG',
   CHANGE: 'CHANGE',
+  RESEARCH: 'RESEARCH',
 } as const;
 export type TaskType = (typeof TaskType)[keyof typeof TaskType];
+
+// Why a task is stuck — captured when moving to BLOCKED.
+export const BlockerCategory = {
+  CLARITY: 'CLARITY',
+  TECHNICAL: 'TECHNICAL',
+  DEPENDENCY: 'DEPENDENCY',
+  CONTEXT_SWITCHING: 'CONTEXT_SWITCHING',
+  CONFIDENCE: 'CONFIDENCE',
+  OTHER: 'OTHER',
+} as const;
+export type BlockerCategory = (typeof BlockerCategory)[keyof typeof BlockerCategory];
 
 export const TaskStatus = {
   BACKLOG: 'BACKLOG',
   TODO: 'TODO',
+  RESEARCH: 'RESEARCH',
   IN_PROGRESS: 'IN_PROGRESS',
   BLOCKED: 'BLOCKED',
   REVIEW: 'REVIEW',
@@ -72,6 +96,18 @@ export interface CustomRole {
   updatedAt: string;
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  isDefault: boolean;
+  /** Whether tasks here carry a Definition of Done checklist. Opt-in per workspace. */
+  requireDefinitionOfDone?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: { members: number };
+}
+
 export interface User {
   id: string;
   email: string;
@@ -80,6 +116,11 @@ export interface User {
   customRoleId: string | null;
   customRole?: CustomRole | null;
   seniority: SeniorityLevel | null;
+  developmentStage: DevelopmentStage | null;
+  workspaceId: string;
+  workspace?: { id: string; name: string; slug: string } | null;
+  /** Every workspace the user belongs to (always includes the home one). */
+  workspaceMemberships?: { workspace: { id: string; name: string; slug: string } }[];
   avatarUrl: string | null;
   skills: string[];
   isActive: boolean;
@@ -123,6 +164,67 @@ export interface TaskTag {
   name: string;
 }
 
+export interface TaskChecklistItem {
+  id: string;
+  taskId: string;
+  label: string;
+  isDone: boolean;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskSpecDraft {
+  background: string;
+  acceptanceCriteria: string;
+  dependencies: string;
+  testingNotes: string;
+  tooVagueForIntern: boolean;
+  vaguenessReason: string | null;
+}
+
+export interface TaskBreakdown {
+  subtasks: { title: string; acceptanceCriteria: string }[];
+  note: string | null;
+}
+
+export interface DodCheckResult {
+  verdict: 'READY' | 'NOT_READY';
+  gaps: string[];
+  summary: string;
+}
+
+export const GrowthSignal = {
+  READY_TO_ADVANCE: 'READY_TO_ADVANCE',
+  ON_TRACK: 'ON_TRACK',
+  NEEDS_SUPPORT: 'NEEDS_SUPPORT',
+} as const;
+export type GrowthSignal = (typeof GrowthSignal)[keyof typeof GrowthSignal];
+
+export interface GrowthSignalMember {
+  user: {
+    id: string;
+    name: string;
+    seniority: SeniorityLevel | null;
+    developmentStage: DevelopmentStage | null;
+  };
+  stats: {
+    completedLast30: number;
+    activeCount: number;
+    blockedCount: number;
+    stalledCount: number;
+    overdueCount: number;
+    dailyUpdateCount: number;
+  };
+  signal: GrowthSignal;
+  rationale: string;
+}
+
+export interface GrowthSignalsResult {
+  generatedAt: string;
+  members: GrowthSignalMember[];
+}
+
 export interface TaskComment {
   id: string;
   taskId: string;
@@ -161,6 +263,11 @@ export interface Task {
   sequenceNumber: number;
   title: string;
   description: string | null;
+  background: string | null;
+  acceptanceCriteria: string | null;
+  dependencies: string | null;
+  testingNotes: string | null;
+  pullRequestUrl: string | null;
   status: TaskStatus;
   priority: Priority;
   type: TaskType;
@@ -184,11 +291,15 @@ export interface Task {
   dueDate: string | null;
   estimatedEffort: number | null;
   blockedReason: string | null;
+  blockerCategory: BlockerCategory | null;
   aiGenerated: boolean;
   aiConfidence: number | null;
   isChangeRequest: boolean;
   approvalStatus: ChangeApproval | null;
   tags?: TaskTag[];
+  checklistItems?: TaskChecklistItem[];
+  /** Sent on task detail so the UI can tell whether Definition of Done applies here. */
+  workspace?: { requireDefinitionOfDone: boolean } | null;
   comments?: TaskComment[];
   activities?: TaskActivity[];
   createdAt: string;
@@ -262,9 +373,30 @@ export interface PersonBlockers {
     sequenceNumber: number;
     title: string;
     reason: string | null;
+    category: BlockerCategory | null;
     blockedHours: number;
     project: { id: string; name: string } | null;
   }[];
+}
+
+export interface ModuleAreaMember {
+  id: string;
+  moduleAreaId: string;
+  userId: string;
+  user?: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'seniority'>;
+}
+
+export interface ModuleArea {
+  id: string;
+  name: string;
+  description: string | null;
+  ownerId: string | null;
+  owner?: Pick<User, 'id' | 'name' | 'email' | 'avatarUrl' | 'seniority'> | null;
+  projectId: string | null;
+  project?: { id: string; name: string } | null;
+  members: ModuleAreaMember[];
+  createdAt: string;
+  updatedAt: string;
 }
 
 export const AdminOverviewRange = {
@@ -292,15 +424,37 @@ export interface DailyUpdate {
   updatedAt: string;
 }
 
+export interface MemberDayActivity {
+  pickedUp: { sequenceNumber: number; title: string }[];
+  statusChanges: {
+    sequenceNumber: number;
+    title: string;
+    from: string | null;
+    to: string | null;
+  }[];
+  completed: { sequenceNumber: number; title: string }[];
+  blocked: { sequenceNumber: number; title: string; reason: string | null }[];
+}
+
 export interface TeamUpdateEntry {
-  user: User;
+  user: Pick<User, 'id' | 'name' | 'email' | 'role'>;
   text: string | null;
+  activity: MemberDayActivity;
+}
+
+/** getMine: the member's manual update for a day + auto-captured activity. */
+export interface MyDailyUpdate {
+  update: DailyUpdate | null;
+  activity: MemberDayActivity;
 }
 
 export interface StandupResult {
-  date: string;
+  /** Today — the day the standup is held. */
+  standupDate: string;
+  /** The previous working day the standup discusses. */
+  activityDate: string;
   standup: string;
-  updates: TeamUpdateEntry[];
+  members: TeamUpdateEntry[];
 }
 
 export const NotificationType = {
@@ -343,6 +497,36 @@ export interface DailyBriefing {
 
 /** GET /digest/today returns the same shape as GET /briefing — pre-generated, not on-demand. */
 export type DailyDigest = DailyBriefing;
+
+export interface WeeklyReview {
+  generatedAt: string;
+  review: string;
+  signals: {
+    completedCount: number;
+    stillBlockedCount: number;
+    overdueCount: number;
+    memberCount: number;
+  };
+}
+
+export interface OneOnOneSheet {
+  generatedAt: string;
+  user: {
+    id: string;
+    name: string;
+    seniority: SeniorityLevel | null;
+    developmentStage: DevelopmentStage | null;
+  };
+  sheet: string;
+  signals: {
+    completedCount: number;
+    activeCount: number;
+    blockedCount: number;
+    overdueCount: number;
+    stalledCount: number;
+    dailyUpdateCount: number;
+  };
+}
 
 export interface CycleTimeStats {
   summary: {

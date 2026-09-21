@@ -20,6 +20,9 @@ import { DigestModule } from './digest/digest.module';
 import { DecisionQueueModule } from './decision-queue/decision-queue.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { CustomRolesModule } from './custom-roles/custom-roles.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
+import { ModuleAreasModule } from './module-areas/module-areas.module';
+import { WorkspacesModule } from './workspaces/workspaces.module';
 
 @Module({
   imports: [
@@ -44,6 +47,9 @@ import { CustomRolesModule } from './custom-roles/custom-roles.module';
     DecisionQueueModule,
     UploadsModule,
     CustomRolesModule,
+    OnboardingModule,
+    ModuleAreasModule,
+    WorkspacesModule,
   ],
 })
 export class AppModule {}

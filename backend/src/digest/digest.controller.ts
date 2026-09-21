@@ -16,7 +16,8 @@ export class DigestController {
   @Get('today')
   getToday(@CurrentUser() user: AuthUser, @Query('force') force?: string) {
     return this.digestService.getToday(
-      { id: user.id, role: user.role as Role },
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
+      user.homeWorkspaceId,
       force === 'true',
     );
   }

@@ -29,6 +29,21 @@ export async function updateTeam(id: string, input: UpdateTeamInput): Promise<Te
   return apiClient.patch(`/teams/${id}`, input).then((r) => r.data);
 }
 
+export interface DeleteTeamResult {
+  id: string;
+  name: string;
+  /** Projects that were unassigned from the team rather than deleted. */
+  detachedProjects: number;
+  /** Tasks that were unassigned from the team rather than deleted. */
+  detachedTasks: number;
+  /** Membership rows removed. The user accounts themselves are kept. */
+  removedMemberships: number;
+}
+
+export async function deleteTeam(id: string): Promise<DeleteTeamResult> {
+  return apiClient.delete(`/teams/${id}`).then((r) => r.data);
+}
+
 export async function addTeamMember(teamId: string, userId: string): Promise<Team> {
   return apiClient.post(`/teams/${teamId}/members`, { userId }).then((r) => r.data);
 }

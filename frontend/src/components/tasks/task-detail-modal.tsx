@@ -6,8 +6,22 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { ChangeApproval, Project, Role, Task, TaskActivity, TaskComment, Team, User } from '@/lib/types';
+import {
+  ChangeApproval,
+  DodCheckResult,
+  Project,
+  Role,
+  Task,
+  TaskActivity,
+  TaskBreakdown,
+  TaskComment,
+  TaskSpecDraft,
+  Team,
+  User,
+} from '@/lib/types';
 import { useAuthStore } from '@/store/auth-store';
+import { useWorkspaceStore } from '@/store/workspace-store';
+import { fetchWorkspaces } from '@/lib/workspaces-api';
 import { getErrorMessage } from '@/lib/error';
 import { Modal } from '@/components/ui/modal';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -18,7 +32,10 @@ import { AssigneeSuggestionPanel } from '@/components/tasks/assignee-suggestion-
 import { StatusChangeDialog } from '@/components/tasks/status-change-dialog';
 import { TaskFormModal } from '@/components/tasks/task-form-modal';
 import {
+  BLOCKER_CATEGORY_LABELS,
+  BLOCKER_CATEGORY_ORDER,
   PRIORITY_ORDER,
+  RESEARCH_TEMPLATE,
   SEVERITY_LABELS,
   SEVERITY_ORDER,
   STATUS_LABELS,
@@ -27,22 +44,39 @@ import {
   TYPE_ORDER,
 } from '@/lib/task-ui';
 import { formatDistanceToNow, parseISO } from 'date-fns';
-import { Loader2, Trash2, X } from 'lucide-react';
+import { Copy, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 
 const editSchema = z
   .object({
     title: z.string().min(1, 'Title is required'),
     description: z.string().optional(),
+    background: z.string().optional(),
+    acceptanceCriteria: z.string().optional(),
+    dependencies: z.string().optional(),
+    testingNotes: z.string().optional(),
+    pullRequestUrl: z.string().optional(),
     projectId: z.string().optional(),
     teamId: z.string().optional(),
     managerId: z.string().optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
-    type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE']),
+    type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE', 'RESEARCH']),
     severity: z.enum(['SEV1', 'SEV2', 'SEV3', 'SEV4']).optional(),
-    status: z.enum(['BACKLOG', 'TODO', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'TESTING', 'DONE']),
+    status: z.enum([
+      'BACKLOG',
+      'TODO',
+      'RESEARCH',
+      'IN_PROGRESS',
+      'BLOCKED',
+      'REVIEW',
+      'TESTING',
+      'DONE',
+    ]),
     startDate: z.string().optional(),
     dueDate: z.string().optional(),
     blockedReason: z.string().optional(),
+    blockerCategory: z
+      .enum(['CLARITY', 'TECHNICAL', 'DEPENDENCY', 'CONTEXT_SWITCHING', 'CONFIDENCE', 'OTHER'])
+      .optional(),
   })
   .refine((v) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate, {
     message: 'Start date must be on or before the due date',
@@ -68,6 +102,18 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
   const [statusChangeReason, setStatusChangeReason] = useState('');
   const [subtaskFormOpen, setSubtaskFormOpen] = useState(false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [specDraftWarning, setSpecDraftWarning] = useState<string | null>(null);
+  const [checklistText, setChecklistText] = useState('');
+  const [dodResult, setDodResult] = useState<DodCheckResult | null>(null);
+  const [breakdown, setBreakdown] = useState<TaskBreakdown | null>(null);
+  const [selectedSubtasks, setSelectedSubtasks] = useState<number[]>([]);
+  const [copyTargetId, setCopyTargetId] = useState('');
+  const [copiedTo, setCopiedTo] = useState<{ workspace: string; sequenceNumber: number } | null>(
+    null,
+  );
+  const currentWorkspaceId = useWorkspaceStore(
+    (s) => s.currentWorkspaceId ?? currentUser?.workspaceId ?? null,
+  );
 
   const taskQuery = useQuery({
     queryKey: ['tasks', taskId],
@@ -92,6 +138,15 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
     queryFn: async () => (await apiClient.get<Project[]>('/projects')).data,
     enabled: !!taskId,
   });
+  // Workspaces this task can be copied into: every one the user can switch
+  // to (all for admins, their memberships otherwise) except the current one.
+  const workspacesQuery = useQuery({
+    queryKey: ['workspaces'],
+    queryFn: fetchWorkspaces,
+    enabled: !!taskId,
+  });
+  const copyTargets = (workspacesQuery.data ?? []).filter((ws) => ws.id !== currentWorkspaceId);
+
   const teamsQuery = useQuery({
     queryKey: ['teams'],
     queryFn: async () => (await apiClient.get<Team[]>('/teams')).data,
@@ -103,6 +158,7 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
     handleSubmit,
     reset,
     watch,
+    getValues,
     setValue,
     formState: { errors },
   } = useForm<EditFormValues>({
@@ -114,6 +170,11 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
       reset({
         title: taskQuery.data.title,
         description: taskQuery.data.description ?? '',
+        background: taskQuery.data.background ?? '',
+        acceptanceCriteria: taskQuery.data.acceptanceCriteria ?? '',
+        dependencies: taskQuery.data.dependencies ?? '',
+        testingNotes: taskQuery.data.testingNotes ?? '',
+        pullRequestUrl: taskQuery.data.pullRequestUrl ?? '',
         projectId: taskQuery.data.projectId ?? '',
         teamId: taskQuery.data.teamId ?? '',
         managerId: taskQuery.data.managerId ?? '',
@@ -124,14 +185,22 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
         startDate: taskQuery.data.startDate ? taskQuery.data.startDate.slice(0, 10) : '',
         dueDate: taskQuery.data.dueDate ? taskQuery.data.dueDate.slice(0, 10) : '',
         blockedReason: taskQuery.data.blockedReason ?? '',
+        blockerCategory: taskQuery.data.blockerCategory ?? undefined,
       });
       setAssigneeIds(taskQuery.data.assignees.map((a) => a.userId));
+      // Clear any AI panels so results don't bleed across tasks.
+      setDodResult(null);
+      setBreakdown(null);
+      setSelectedSubtasks([]);
+      setCopyTargetId('');
+      setCopiedTo(null);
     }
   }, [taskQuery.data, reset]);
 
   const watchedStatus = watch('status');
   const watchedType = watch('type');
   const isBug = watchedType === 'BUG';
+  const isResearch = watchedType === 'RESEARCH';
 
   const taskData = taskQuery.data;
   const isPendingChange =
@@ -165,6 +234,11 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
         await apiClient.patch<Task>(`/tasks/${taskId}`, {
           title: values.title,
           description: values.description || undefined,
+          background: values.background ?? undefined,
+          acceptanceCriteria: values.acceptanceCriteria ?? undefined,
+          dependencies: values.dependencies ?? undefined,
+          testingNotes: values.testingNotes ?? undefined,
+          pullRequestUrl: values.pullRequestUrl ?? undefined,
           // Disabled for non-privileged users (see canEditOwnershipFields) —
           // must stay `undefined` (omitted) rather than `null` when excluded
           // from `values` by react-hook-form, or an unrelated field edit by
@@ -200,6 +274,8 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 ? new Date(values.dueDate).toISOString()
                 : null,
           blockedReason: values.status === 'BLOCKED' ? values.blockedReason || undefined : undefined,
+          blockerCategory:
+            values.status === 'BLOCKED' ? values.blockerCategory || undefined : undefined,
           statusChangeReason: values.statusChangeReason || undefined,
         })
       ).data,
@@ -224,6 +300,20 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
     }
     updateMutation.mutate(values);
   };
+
+  const copyMutation = useMutation({
+    mutationFn: async (workspaceId: string) =>
+      (await apiClient.post<Task>(`/tasks/${taskId}/copy`, { workspaceId })).data,
+    onSuccess: (copy, workspaceId) => {
+      setCopiedTo({
+        workspace: copyTargets.find((ws) => ws.id === workspaceId)?.name ?? 'the workspace',
+        sequenceNumber: copy.sequenceNumber,
+      });
+      setCopyTargetId('');
+      // The source task gets a "copied" activity row.
+      queryClient.invalidateQueries({ queryKey: ['tasks', taskId, 'activities'] });
+    },
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async () => apiClient.delete(`/tasks/${taskId}`),
@@ -263,6 +353,97 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
   const rejectMutation = useMutation({
     mutationFn: async () => (await apiClient.post<Task>(`/tasks/${taskId}/reject`)).data,
     onSuccess: invalidateTask,
+  });
+
+  const draftMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post<TaskSpecDraft>('/ai/draft-task-spec', {
+          title: getValues('title'),
+          description: getValues('description') || undefined,
+          projectId: getValues('projectId') || undefined,
+        })
+      ).data,
+    onSuccess: (draft) => {
+      setValue('background', draft.background, { shouldDirty: true });
+      setValue('acceptanceCriteria', draft.acceptanceCriteria, { shouldDirty: true });
+      setValue('dependencies', draft.dependencies, { shouldDirty: true });
+      setValue('testingNotes', draft.testingNotes, { shouldDirty: true });
+      setSpecDraftWarning(
+        draft.tooVagueForIntern
+          ? draft.vaguenessReason ?? 'This task may still be too vague to assign to an intern.'
+          : null,
+      );
+    },
+  });
+
+  // Checklist (Definition of Done) mutations — refetch the task so the item
+  // list and the DONE gate (server-enforced on save) stay in sync.
+  const addChecklistMutation = useMutation({
+    mutationFn: async (label: string) =>
+      (await apiClient.post(`/tasks/${taskId}/checklist`, { label })).data,
+    onSuccess: () => {
+      setChecklistText('');
+      queryClient.invalidateQueries({ queryKey: ['tasks', taskId] });
+    },
+  });
+  const toggleChecklistMutation = useMutation({
+    mutationFn: async (vars: { itemId: string; isDone: boolean }) =>
+      (await apiClient.patch(`/tasks/${taskId}/checklist/${vars.itemId}`, { isDone: vars.isDone }))
+        .data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks', taskId] }),
+  });
+  const removeChecklistMutation = useMutation({
+    mutationFn: async (itemId: string) =>
+      apiClient.delete(`/tasks/${taskId}/checklist/${itemId}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks', taskId] }),
+  });
+
+  // AI Definition-of-Done checker — advisory, changes nothing.
+  const checkDodMutation = useMutation({
+    mutationFn: async () =>
+      (await apiClient.post<DodCheckResult>(`/ai/tasks/${taskId}/check-dod`)).data,
+    onSuccess: (data) => setDodResult(data),
+  });
+
+  // AI breakdown into subtasks — proposal only.
+  const breakdownMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post<TaskBreakdown>('/ai/break-down-task', {
+          title: getValues('title'),
+          description: getValues('description') || undefined,
+          projectId: getValues('projectId') || undefined,
+        })
+      ).data,
+    onSuccess: (data) => {
+      setBreakdown(data);
+      setSelectedSubtasks(data.subtasks.map((_, i) => i));
+    },
+  });
+
+  const createSubtasksMutation = useMutation({
+    mutationFn: async () => {
+      const chosen = (breakdown?.subtasks ?? []).filter((_, i) =>
+        selectedSubtasks.includes(i),
+      );
+      // Created sequentially under this task; subtasks inherit the parent's
+      // project server-side, and are managed by the current user.
+      for (const s of chosen) {
+        await apiClient.post('/tasks', {
+          title: s.title,
+          acceptanceCriteria: s.acceptanceCriteria || undefined,
+          parentTaskId: taskId,
+          managerId: currentUser?.id,
+        });
+      }
+    },
+    onSuccess: () => {
+      setBreakdown(null);
+      setSelectedSubtasks([]);
+      queryClient.invalidateQueries({ queryKey: ['tasks', taskId] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    },
   });
 
   if (!taskId) return null;
@@ -342,7 +523,26 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600">Description</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-medium text-slate-600">Description</label>
+                {isResearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = getValues('description') ?? '';
+                      if (
+                        !current.trim() ||
+                        window.confirm('Replace the description with the research framework template?')
+                      ) {
+                        setValue('description', RESEARCH_TEMPLATE, { shouldDirty: true });
+                      }
+                    }}
+                    className="rounded-md border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
+                  >
+                    Insert research template
+                  </button>
+                )}
+              </div>
               <MarkdownInput
                 // Remounts (resetting the edit/preview toggle back to
                 // "preview") whenever the viewed task changes (e.g. a
@@ -368,6 +568,104 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 description={watch('description') ?? ''}
               />
             )}
+            <div className="rounded-md border border-slate-200 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Task spec
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpecDraftWarning(null);
+                    draftMutation.mutate();
+                  }}
+                  disabled={!watch('title')?.trim() || draftMutation.isPending}
+                  className="flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {draftMutation.isPending ? 'Drafting…' : 'Draft with AI'}
+                </button>
+              </div>
+              {draftMutation.isError && (
+                <p className="mb-2 text-xs text-red-600">
+                  Couldn&apos;t draft the spec — check that an AI provider is configured in Settings.
+                </p>
+              )}
+              {specDraftWarning && (
+                <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-700">
+                  ⚠ {specDraftWarning}
+                </p>
+              )}
+              <div className="flex flex-col gap-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Background
+                  </label>
+                  <textarea
+                    {...register('background')}
+                    rows={2}
+                    className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Acceptance criteria
+                  </label>
+                  <textarea
+                    {...register('acceptanceCriteria')}
+                    rows={3}
+                    placeholder="- [ ] ..."
+                    className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Required before this task can be assigned to an intern.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Dependencies
+                    </label>
+                    <textarea
+                      {...register('dependencies')}
+                      rows={2}
+                      className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Testing notes
+                    </label>
+                    <textarea
+                      {...register('testingNotes')}
+                      rows={2}
+                      className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600">
+                    Pull request URL
+                  </label>
+                  <input
+                    type="url"
+                    {...register('pullRequestUrl')}
+                    placeholder="https://github.com/org/repo/pull/123"
+                    className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                  />
+                  {watch('pullRequestUrl')?.trim() && (
+                    <a
+                      href={watch('pullRequestUrl')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-block text-[11px] text-violet-600 hover:underline"
+                    >
+                      Open PR ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600">Status</label>
@@ -558,13 +856,34 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 )}
               </div>
               {watchedStatus === 'BLOCKED' && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-600">Blocked reason</label>
-                  <input
-                    {...register('blockedReason')}
-                    className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
-                  />
-                </div>
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">Blocked reason</label>
+                    <input
+                      {...register('blockedReason')}
+                      className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Blocker category
+                    </label>
+                    <select
+                      {...register('blockerCategory')}
+                      className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                    >
+                      <option value="">Not set</option>
+                      {BLOCKER_CATEGORY_ORDER.map((c) => (
+                        <option key={c} value={c}>
+                          {BLOCKER_CATEGORY_LABELS[c]}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Helps spot whether delays come from clarity, difficulty, dependencies, etc.
+                    </p>
+                  </div>
+                </>
               )}
             </div>
             {!isPendingChange && (
@@ -604,7 +923,9 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               </button>
             </div>
             {updateMutation.isError && (
-              <p className="text-sm text-red-600">Failed to save changes.</p>
+              <p className="text-sm text-red-600">
+                {getErrorMessage(updateMutation.error, 'Failed to save changes.')}
+              </p>
             )}
             {deleteMutation.isError && (
               <p className="text-sm text-red-600">
@@ -612,6 +933,129 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               </p>
             )}
           </form>
+
+          {/* Definition of Done is opt-in per workspace, so the whole section —
+              checklist, progress line and the AI check — is absent in a
+              workspace that hasn't enabled it. */}
+          {taskQuery.data.workspace?.requireDefinitionOfDone && (
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Definition of Done
+              </h3>
+              <button
+                type="button"
+                onClick={() => checkDodMutation.mutate()}
+                disabled={checkDodMutation.isPending}
+                className="flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100 disabled:opacity-50"
+              >
+                {checkDodMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                Check with AI
+              </button>
+            </div>
+            {checkDodMutation.isError && (
+              <p className="mb-2 text-xs text-red-600">
+                Couldn&apos;t run the check — is an AI provider configured?
+              </p>
+            )}
+            {dodResult && (
+              <div
+                className={`mb-3 rounded-md border p-3 text-xs ${
+                  dodResult.verdict === 'READY'
+                    ? 'border-green-200 bg-green-50'
+                    : 'border-amber-200 bg-amber-50'
+                }`}
+              >
+                <p
+                  className={`font-semibold ${
+                    dodResult.verdict === 'READY' ? 'text-green-700' : 'text-amber-700'
+                  }`}
+                >
+                  {dodResult.verdict === 'READY' ? '✓ Looks ready' : '⚠ Not ready yet'}
+                </p>
+                {dodResult.summary && (
+                  <p className="mt-1 text-slate-600">{dodResult.summary}</p>
+                )}
+                {dodResult.gaps.length > 0 && (
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-slate-600">
+                    {dodResult.gaps.map((g, i) => (
+                      <li key={i}>{g}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-1.5 text-[10px] text-slate-400">
+                  AI assessment — advisory only, nothing was changed.
+                </p>
+              </div>
+            )}
+            {(() => {
+              const items = taskQuery.data.checklistItems ?? [];
+              const doneCount = items.filter((i) => i.isDone).length;
+              return (
+                <>
+                  {items.length > 0 && (
+                    <p className="mb-2 text-[11px] text-slate-400">
+                      {doneCount}/{items.length} complete — every item must be checked before this
+                      task can be marked Done.
+                    </p>
+                  )}
+                  <div className="flex flex-col gap-1">
+                    {items.map((item) => (
+                      <div key={item.id} className="group flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={item.isDone}
+                          onChange={(e) =>
+                            toggleChecklistMutation.mutate({
+                              itemId: item.id,
+                              isDone: e.target.checked,
+                            })
+                          }
+                          className="h-3.5 w-3.5 rounded border-slate-300"
+                        />
+                        <span
+                          className={
+                            item.isDone ? 'text-slate-400 line-through' : 'text-slate-700'
+                          }
+                        >
+                          {item.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeChecklistMutation.mutate(item.id)}
+                          className="ml-auto text-slate-300 opacity-0 group-hover:opacity-100 hover:text-red-500"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {items.length === 0 && (
+                      <p className="text-sm text-slate-400">No checklist items.</p>
+                    )}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (checklistText.trim()) addChecklistMutation.mutate(checklistText.trim());
+                    }}
+                    className="mt-2"
+                  >
+                    <input
+                      value={checklistText}
+                      onChange={(e) => setChecklistText(e.target.value)}
+                      placeholder="Add item, press Enter"
+                      className="w-56 rounded-md border border-slate-200 px-2 py-1 text-xs"
+                    />
+                  </form>
+                </>
+              );
+            })()}
+          </div>
+          )}
 
           <div>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Tags</h3>
@@ -695,15 +1139,89 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
                 Subtasks
               </h3>
               {canManageSubtasks && (
-                <button
-                  type="button"
-                  onClick={() => setSubtaskFormOpen(true)}
-                  className="text-xs font-medium text-slate-600 hover:text-slate-900"
-                >
-                  + Add subtask
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => breakdownMutation.mutate()}
+                    disabled={breakdownMutation.isPending}
+                    className="flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 disabled:opacity-50"
+                  >
+                    {breakdownMutation.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    Suggest with AI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubtaskFormOpen(true)}
+                    className="text-xs font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    + Add subtask
+                  </button>
+                </div>
               )}
             </div>
+            {breakdownMutation.isError && (
+              <p className="mb-2 text-xs text-red-600">
+                Couldn&apos;t generate a breakdown — is an AI provider configured?
+              </p>
+            )}
+            {breakdown && (
+              <div className="mb-3 rounded-md border border-violet-200 bg-violet-50 p-3">
+                <p className="mb-1 text-xs font-semibold text-violet-800">
+                  Proposed subtasks — review and create the ones you want
+                </p>
+                {breakdown.note && (
+                  <p className="mb-2 text-[11px] italic text-slate-500">{breakdown.note}</p>
+                )}
+                <div className="flex flex-col gap-1.5">
+                  {breakdown.subtasks.map((s, i) => (
+                    <label
+                      key={i}
+                      className="flex items-start gap-2 rounded-md bg-white px-2 py-1.5 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedSubtasks.includes(i)}
+                        onChange={(e) =>
+                          setSelectedSubtasks((prev) =>
+                            e.target.checked ? [...prev, i] : prev.filter((x) => x !== i),
+                          )
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300"
+                      />
+                      <span className="text-slate-700">{s.title}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-2 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBreakdown(null)}
+                    className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => createSubtasksMutation.mutate()}
+                    disabled={selectedSubtasks.length === 0 || createSubtasksMutation.isPending}
+                    className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {createSubtasksMutation.isPending && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    Create {selectedSubtasks.length} subtask
+                    {selectedSubtasks.length === 1 ? '' : 's'}
+                  </button>
+                </div>
+                {createSubtasksMutation.isError && (
+                  <p className="mt-1 text-xs text-red-600">Failed to create subtasks.</p>
+                )}
+              </div>
+            )}
             <div className="flex flex-col gap-1.5">
               {taskQuery.data.subtasks && taskQuery.data.subtasks.length > 0 ? (
                 taskQuery.data.subtasks.map((st) => (
@@ -729,6 +1247,60 @@ export function TaskDetailModal({ taskId, onClose, onSelectTask }: TaskDetailMod
               )}
             </div>
           </div>
+
+          {copyTargets.length > 0 && (
+            <div>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Copy to another workspace
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={copyTargetId}
+                  onChange={(e) => {
+                    setCopyTargetId(e.target.value);
+                    setCopiedTo(null);
+                    copyMutation.reset();
+                  }}
+                  className="min-w-0 flex-1 rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                >
+                  <option value="">Select a workspace…</option>
+                  {copyTargets.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => copyTargetId && copyMutation.mutate(copyTargetId)}
+                  disabled={!copyTargetId || copyMutation.isPending}
+                  className="flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {copyMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  Copy task
+                </button>
+              </div>
+              <p className="mt-1 text-[11px] text-slate-400">
+                Creates an independent copy (starts as To Do, unassigned) that you can assign in that
+                workspace. Changes to either task never affect the other.
+              </p>
+              {copiedTo && (
+                <p className="mt-1 text-xs text-green-700">
+                  Copied to {copiedTo.workspace} as #{copiedTo.sequenceNumber}. Switch to that
+                  workspace to assign it.
+                </p>
+              )}
+              {copyMutation.isError && (
+                <p className="mt-1 text-xs text-red-600">
+                  {getErrorMessage(copyMutation.error, 'Failed to copy task.')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Activity</h3>

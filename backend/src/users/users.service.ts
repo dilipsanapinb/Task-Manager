@@ -20,6 +20,14 @@ const PUBLIC_USER_SELECT = {
   customRoleId: true,
   customRole: { select: { id: true, name: true, tier: true } },
   seniority: true,
+  developmentStage: true,
+  workspaceId: true,
+  workspace: { select: { id: true, name: true, slug: true } },
+  // Every workspace the user belongs to (always includes the home one).
+  workspaceMemberships: {
+    select: { workspace: { select: { id: true, name: true, slug: true } } },
+    orderBy: { createdAt: 'asc' },
+  },
   avatarUrl: true,
   skills: true,
   isActive: true,
@@ -53,18 +61,51 @@ export class UsersService {
       role = customRole.tier;
     }
 
+    // Every user belongs to a workspace. Admin-created users may target a
+    // specific workspace; self-registrations and unspecified creates land in
+    // the default ("Developers") workspace.
+    const workspaceId = dto.workspaceId
+      ? await this.assertWorkspaceExists(dto.workspaceId)
+      : await this.getDefaultWorkspaceId();
+
     return this.prisma.user.create({
       data: {
         email: dto.email,
         passwordHash,
         name: dto.name,
         role,
+        workspaceId,
+        workspaceMemberships: { create: { workspaceId } },
         customRoleId: dto.customRoleId,
         seniority: dto.seniority,
+        developmentStage: dto.developmentStage,
         managerId: dto.managerId,
       },
       select: PUBLIC_USER_SELECT,
     });
+  }
+
+  /** The seeded default workspace new/self-registered users fall into. */
+  private async getDefaultWorkspaceId(): Promise<string> {
+    const ws = await this.prisma.workspace.findFirst({
+      where: { isDefault: true },
+      select: { id: true },
+    });
+    if (!ws) {
+      throw new NotFoundException('No default workspace is configured');
+    }
+    return ws.id;
+  }
+
+  private async assertWorkspaceExists(workspaceId: string): Promise<string> {
+    const ws = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { id: true },
+    });
+    if (!ws) {
+      throw new NotFoundException('Workspace not found');
+    }
+    return ws.id;
   }
 
   findByEmail(email: string) {
@@ -79,14 +120,19 @@ export class UsersService {
     return user;
   }
 
+  /** Users who are members of this workspace — home or additional. */
+  private static inWorkspace(workspaceId: string): Prisma.UserWhereInput {
+    return { workspaceMemberships: { some: { workspaceId } } };
+  }
+
   // Every current caller of GET /users is a people-picker (task assignees,
   // project/team members, meeting attendees, manager selects, AI quick-add)
   // — deactivated accounts (old test/seed logins) shouldn't be assignable.
   // The admin roster table that *does* need to see/reactivate deactivated
   // users goes through findVisibleForManager instead, not this method.
-  findAll() {
+  findAll(workspaceId: string) {
     return this.prisma.user.findMany({
-      where: { isActive: true },
+      where: { isActive: true, ...UsersService.inWorkspace(workspaceId) },
       select: PUBLIC_USER_SELECT,
       orderBy: { name: 'asc' },
     });
@@ -96,6 +142,17 @@ export class UsersService {
     await this.findById(id);
     const { customRoleId, ...rest } = dto;
     const data: Prisma.UserUncheckedUpdateInput = { ...rest };
+
+    // Changing the home workspace keeps any other memberships — it only
+    // adds the new home to them if it isn't there already.
+    if (dto.workspaceId) {
+      await this.assertWorkspaceExists(dto.workspaceId);
+      await this.prisma.workspaceMember.upsert({
+        where: { workspaceId_userId: { workspaceId: dto.workspaceId, userId: id } },
+        create: { workspaceId: dto.workspaceId, userId: id },
+        update: {},
+      });
+    }
 
     if (customRoleId !== undefined) {
       if (customRoleId) {
@@ -188,10 +245,10 @@ export class UsersService {
    * the admin dashboard and the daily-update standup so both use the same
    * visibility rule.
    */
-  findVisibleForManager(actingUser: { id: string; role: Role }) {
+  findVisibleForManager(actingUser: { id: string; role: Role; workspaceId: string }) {
     if (actingUser.role === Role.ADMIN) {
       return this.prisma.user.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...UsersService.inWorkspace(actingUser.workspaceId) },
         select: PUBLIC_USER_SELECT,
         orderBy: { name: 'asc' },
       });
@@ -200,6 +257,7 @@ export class UsersService {
     return this.prisma.user.findMany({
       where: {
         isActive: true,
+        ...UsersService.inWorkspace(actingUser.workspaceId),
         teamMemberships: { some: { team: { leadId: actingUser.id } } },
       },
       select: PUBLIC_USER_SELECT,

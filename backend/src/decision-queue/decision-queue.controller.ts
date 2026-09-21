@@ -18,6 +18,7 @@ export class DecisionQueueController {
     const items = await this.decisionQueueService.getQueue({
       id: user.id,
       role: user.role as Role,
+      workspaceId: user.workspaceId,
     });
     return { items };
   }

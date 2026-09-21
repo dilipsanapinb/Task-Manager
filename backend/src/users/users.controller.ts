@@ -19,8 +19,8 @@ export class UsersController {
   constructor(private usersService: UsersService) {}
 
   @Get()
-  findAll() {
-    return this.usersService.findAll();
+  findAll(@CurrentUser() user: AuthUser) {
+    return this.usersService.findAll(user.workspaceId);
   }
 
   @Get(':id')

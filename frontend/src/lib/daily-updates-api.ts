@@ -1,11 +1,11 @@
 import { apiClient } from '@/lib/api-client';
-import type { DailyUpdate, StandupResult, TeamUpdateEntry } from '@/lib/types';
+import type { DailyUpdate, MyDailyUpdate, StandupResult, TeamUpdateEntry } from '@/lib/types';
 
 export async function upsertDailyUpdate(text: string, date?: string): Promise<DailyUpdate> {
   return apiClient.post('/daily-updates', { text, date }).then((r) => r.data);
 }
 
-export async function fetchMyDailyUpdate(date?: string): Promise<DailyUpdate | null> {
+export async function fetchMyDailyUpdate(date?: string): Promise<MyDailyUpdate> {
   return apiClient.get('/daily-updates/me', { params: { date } }).then((r) => r.data);
 }
 

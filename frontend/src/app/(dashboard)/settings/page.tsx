@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { PasswordInput } from '@/components/ui/password-input';
 
 const PROVIDER_PRESETS = [
   {
@@ -203,8 +204,7 @@ export default function SettingsPage() {
             />
 
             <label className="mt-4 mb-1.5 block text-sm font-medium text-slate-700">API key</label>
-            <input
-              type="password"
+            <PasswordInput
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={

@@ -17,6 +17,6 @@ export class RebalanceController {
 
   @Get('suggestion')
   getSuggestion(@CurrentUser() user: AuthUser) {
-    return this.rebalanceService.getSuggestion({ id: user.id, role: user.role as Role });
+    return this.rebalanceService.getSuggestion({ id: user.id, role: user.role as Role, workspaceId: user.workspaceId });
   }
 }

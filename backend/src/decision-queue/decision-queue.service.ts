@@ -31,7 +31,7 @@ export class DecisionQueueService {
     private projectsService: ProjectsService,
   ) {}
 
-  async getQueue(actingUser: { id: string; role: Role }): Promise<DecisionQueueItem[]> {
+  async getQueue(actingUser: { id: string; role: Role; workspaceId: string }): Promise<DecisionQueueItem[]> {
     const items: DecisionQueueItem[] = [];
 
     const [rebalanceItem, approvalItems, taskItems, projectItems] = await Promise.all([
@@ -53,6 +53,7 @@ export class DecisionQueueService {
   private async getRebalanceItem(actingUser: {
     id: string;
     role: Role;
+    workspaceId: string;
   }): Promise<DecisionQueueItem | null> {
     const timeout = new Promise<'timeout'>((resolve) =>
       setTimeout(() => resolve('timeout'), REBALANCE_TIMEOUT_MS),
@@ -71,13 +72,18 @@ export class DecisionQueueService {
   private async getPendingApprovalItems(actingUser: {
     id: string;
     role: Role;
+    workspaceId: string;
   }): Promise<DecisionQueueItem[]> {
     // Only ADMIN can approve/reject change requests today — no point
     // showing a TEAM_LEAD an item they have no action for.
     if (actingUser.role !== Role.ADMIN) return [];
 
     const pending = await this.prisma.task.findMany({
-      where: { isChangeRequest: true, approvalStatus: ChangeApproval.PENDING },
+      where: {
+        workspaceId: actingUser.workspaceId,
+        isChangeRequest: true,
+        approvalStatus: ChangeApproval.PENDING,
+      },
       select: {
         id: true,
         title: true,
@@ -98,7 +104,7 @@ export class DecisionQueueService {
     }));
   }
 
-  private async getTaskItems(actingUser: { id: string; role: Role }) {
+  private async getTaskItems(actingUser: { id: string; role: Role; workspaceId: string }) {
     const members = await this.usersService.findVisibleForManager(actingUser);
     const memberIds = members.map((m) => m.id);
     const memberById = new Map(members.map((m) => [m.id, m]));
@@ -116,7 +122,10 @@ export class DecisionQueueService {
     );
 
     const tasks = await this.prisma.task.findMany({
-      where: { assignees: { some: { userId: { in: memberIds } } } },
+      where: {
+        workspaceId: actingUser.workspaceId,
+        assignees: { some: { userId: { in: memberIds } } },
+      },
       select: {
         id: true,
         title: true,
@@ -169,9 +178,11 @@ export class DecisionQueueService {
   private async getDecliningProjectItems(actingUser: {
     id: string;
     role: Role;
+    workspaceId: string;
   }): Promise<DecisionQueueItem[]> {
     const projects = await this.prisma.project.findMany({
       where: {
+        workspaceId: actingUser.workspaceId,
         status: 'ACTIVE',
         ...(actingUser.role === Role.ADMIN
           ? {}
@@ -187,7 +198,7 @@ export class DecisionQueueService {
 
     const items: DecisionQueueItem[] = [];
     for (const project of projects) {
-      const trend = await this.projectsService.getHealthTrend(project.id);
+      const trend = await this.projectsService.getHealthTrend(project.id, actingUser.workspaceId);
       if (!trend.declining) continue;
       const currentScore = trend.points[trend.points.length - 1].score;
       items.push({

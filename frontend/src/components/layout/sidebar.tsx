@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { Role } from '@/lib/types';
 import { NotificationBell } from '@/components/layout/notification-bell';
+import { WorkspaceSwitcher } from '@/components/layout/workspace-switcher';
 import clsx from 'clsx';
 
 const NAV_ITEMS: { href: string; label: string; roles: Role[] | null }[] = [
@@ -14,6 +15,7 @@ const NAV_ITEMS: { href: string; label: string; roles: Role[] | null }[] = [
   { href: '/meeting-notes', label: 'Meeting Notes', roles: null },
   { href: '/projects', label: 'Projects', roles: null },
   { href: '/teams', label: 'Teams', roles: [Role.ADMIN, Role.TEAM_LEAD] },
+  { href: '/ownership', label: 'Ownership', roles: null },
   { href: '/admin', label: 'Admin Overview', roles: [Role.ADMIN, Role.TEAM_LEAD] },
   { href: '/ask', label: 'Ask your data', roles: [Role.ADMIN] },
   { href: '/settings', label: 'Settings', roles: [Role.ADMIN] },
@@ -48,6 +50,9 @@ export function Sidebar() {
           ),
         )}
       </nav>
+      <div className="border-t border-slate-200 pt-2">
+        <WorkspaceSwitcher />
+      </div>
       <div className="border-t border-slate-200 p-3">
         <Link
           href="/profile"

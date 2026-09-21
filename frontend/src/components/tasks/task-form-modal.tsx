@@ -6,24 +6,36 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import { Project, Role, Task, Team, User } from '@/lib/types';
+import { Project, Role, Task, TaskSpecDraft, Team, User } from '@/lib/types';
 import { useAuthStore } from '@/store/auth-store';
-import { PRIORITY_ORDER, SEVERITY_LABELS, SEVERITY_ORDER, TYPE_LABELS, TYPE_ORDER } from '@/lib/task-ui';
+import {
+  PRIORITY_ORDER,
+  RESEARCH_TEMPLATE,
+  SEVERITY_LABELS,
+  SEVERITY_ORDER,
+  TYPE_LABELS,
+  TYPE_ORDER,
+} from '@/lib/task-ui';
 import { Modal } from '@/components/ui/modal';
 import { MarkdownInput } from '@/components/shared/markdown-input';
 import { SimilarBugsPanel } from '@/components/tasks/similar-bugs-panel';
 import { AssigneeSuggestionPanel } from '@/components/tasks/assignee-suggestion-panel';
-import { X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 
 const schema = z
   .object({
     title: z.string().min(1, 'Title is required'),
     description: z.string().optional(),
+    background: z.string().optional(),
+    acceptanceCriteria: z.string().optional(),
+    dependencies: z.string().optional(),
+    testingNotes: z.string().optional(),
+    pullRequestUrl: z.string().optional(),
     projectId: z.string().optional(),
     teamId: z.string().optional(),
     managerId: z.string().min(1, 'Manager is required'),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
-    type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE']),
+    type: z.enum(['TASK', 'FEATURE', 'BUG', 'CHANGE', 'RESEARCH']),
     severity: z.enum(['SEV1', 'SEV2', 'SEV3', 'SEV4']).optional(),
     startDate: z.string().optional(),
     dueDate: z.string().optional(),
@@ -37,6 +49,11 @@ type FormValues = z.infer<typeof schema>;
 const DEFAULT_VALUES: FormValues = {
   title: '',
   description: '',
+  background: '',
+  acceptanceCriteria: '',
+  dependencies: '',
+  testingNotes: '',
+  pullRequestUrl: '',
   projectId: '',
   teamId: '',
   managerId: '',
@@ -62,6 +79,7 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
   const [tagInput, setTagInput] = useState('');
   const [isChangeRequest, setIsChangeRequest] = useState(false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [specDraftWarning, setSpecDraftWarning] = useState<string | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ['users'],
@@ -84,6 +102,7 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
     handleSubmit,
     reset,
     watch,
+    getValues,
     setValue,
     formState: { errors },
   } = useForm<FormValues>({
@@ -100,12 +119,42 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
     }
   }, [open, user?.id, setValue]);
 
+  // AI spec drafter — fills in the structured fields from the title +
+  // description so a rough idea becomes a well-specified task before it's
+  // assigned. The result is editable; it's a draft, not a commitment.
+  const draftMutation = useMutation({
+    mutationFn: async () =>
+      (
+        await apiClient.post<TaskSpecDraft>('/ai/draft-task-spec', {
+          title: getValues('title'),
+          description: getValues('description') || undefined,
+          projectId: getValues('projectId') || undefined,
+        })
+      ).data,
+    onSuccess: (draft) => {
+      setValue('background', draft.background, { shouldDirty: true });
+      setValue('acceptanceCriteria', draft.acceptanceCriteria, { shouldDirty: true });
+      setValue('dependencies', draft.dependencies, { shouldDirty: true });
+      setValue('testingNotes', draft.testingNotes, { shouldDirty: true });
+      setSpecDraftWarning(
+        draft.tooVagueForIntern
+          ? draft.vaguenessReason ?? 'This task may still be too vague to assign to an intern.'
+          : null,
+      );
+    },
+  });
+
   const createMutation = useMutation({
     mutationFn: async (values: FormValues) =>
       (
         await apiClient.post<Task>('/tasks', {
           title: values.title,
           description: values.description || undefined,
+          background: values.background || undefined,
+          acceptanceCriteria: values.acceptanceCriteria || undefined,
+          dependencies: values.dependencies || undefined,
+          testingNotes: values.testingNotes || undefined,
+          pullRequestUrl: values.pullRequestUrl || undefined,
           projectId: values.projectId || undefined,
           teamId: values.teamId || undefined,
           assigneeIds: isChangeRequest ? undefined : assigneeIds,
@@ -133,6 +182,7 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
     setTagInput('');
     setIsChangeRequest(false);
     setAssigneeIds([]);
+    setSpecDraftWarning(null);
     onClose();
   };
 
@@ -144,6 +194,7 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
 
   const watchedType = watch('type');
   const isBug = watchedType === 'BUG';
+  const isResearch = watchedType === 'RESEARCH';
 
   return (
     <Modal
@@ -163,7 +214,23 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
           {errors.title && <p className="mt-1 text-xs text-red-600">{errors.title.message}</p>}
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-600">Description</label>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="block text-xs font-medium text-slate-600">Description</label>
+            {isResearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  const current = getValues('description') ?? '';
+                  if (!current.trim() || window.confirm('Replace the description with the research framework template?')) {
+                    setValue('description', RESEARCH_TEMPLATE, { shouldDirty: true });
+                  }
+                }}
+                className="rounded-md border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
+              >
+                Insert research template
+              </button>
+            )}
+          </div>
           <MarkdownInput
             value={watch('description') ?? ''}
             onChange={(v) => setValue('description', v, { shouldDirty: true })}
@@ -174,6 +241,81 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
         {isBug && (
           <SimilarBugsPanel title={watch('title') ?? ''} description={watch('description') ?? ''} />
         )}
+        <div className="rounded-md border border-slate-200 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Task spec
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSpecDraftWarning(null);
+                draftMutation.mutate();
+              }}
+              disabled={!watch('title')?.trim() || draftMutation.isPending}
+              className="flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {draftMutation.isPending ? 'Drafting…' : 'Draft with AI'}
+            </button>
+          </div>
+          {draftMutation.isError && (
+            <p className="mb-2 text-xs text-red-600">
+              Couldn&apos;t draft the spec — check that an AI provider is configured in Settings.
+            </p>
+          )}
+          {specDraftWarning && (
+            <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-700">
+              ⚠ {specDraftWarning}
+            </p>
+          )}
+          <div className="flex flex-col gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">Background</label>
+              <textarea
+                {...register('background')}
+                rows={2}
+                className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-600">
+                Acceptance criteria
+              </label>
+              <textarea
+                {...register('acceptanceCriteria')}
+                rows={3}
+                placeholder="- [ ] ..."
+                className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Required before this task can be assigned to an intern.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  Dependencies
+                </label>
+                <textarea
+                  {...register('dependencies')}
+                  rows={2}
+                  className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600">
+                  Testing notes
+                </label>
+                <textarea
+                  {...register('testingNotes')}
+                  rows={2}
+                  className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           {parentTask ? (
             <div className="col-span-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500">
@@ -318,6 +460,17 @@ export function TaskFormModal({ open, onClose, parentTask }: TaskFormModalProps)
             {errors.dueDate && (
               <p className="mt-1 text-xs text-red-600">{errors.dueDate.message}</p>
             )}
+          </div>
+          <div className="col-span-2">
+            <label className="mb-1 block text-xs font-medium text-slate-600">
+              Pull request URL
+            </label>
+            <input
+              type="url"
+              {...register('pullRequestUrl')}
+              placeholder="https://github.com/org/repo/pull/123"
+              className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+            />
           </div>
         </div>
         {!isChangeRequest && (

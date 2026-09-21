@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, UseGuards } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -17,6 +17,39 @@ export class BriefingController {
   @Get()
   @Roles(Role.ADMIN, Role.TEAM_LEAD)
   generate(@CurrentUser() user: AuthUser) {
-    return this.briefingService.generate({ id: user.id, role: user.role as Role });
+    return this.briefingService.generate({
+      id: user.id,
+      role: user.role as Role,
+      workspaceId: user.workspaceId,
+    });
+  }
+
+  @Get('weekly')
+  @Roles(Role.ADMIN, Role.TEAM_LEAD)
+  generateWeekly(@CurrentUser() user: AuthUser) {
+    return this.briefingService.generateWeekly({
+      id: user.id,
+      role: user.role as Role,
+      workspaceId: user.workspaceId,
+    });
+  }
+
+  @Get('one-on-one/:userId')
+  @Roles(Role.ADMIN, Role.TEAM_LEAD)
+  generateOneOnOne(@Param('userId') userId: string, @CurrentUser() user: AuthUser) {
+    return this.briefingService.generateOneOnOne(
+      { id: user.id, role: user.role as Role, workspaceId: user.workspaceId },
+      userId,
+    );
+  }
+
+  @Get('growth-signals')
+  @Roles(Role.ADMIN, Role.TEAM_LEAD)
+  generateGrowthSignals(@CurrentUser() user: AuthUser) {
+    return this.briefingService.generateGrowthSignals({
+      id: user.id,
+      role: user.role as Role,
+      workspaceId: user.workspaceId,
+    });
   }
 }

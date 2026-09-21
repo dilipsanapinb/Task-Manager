@@ -1,7 +1,7 @@
 'use client';
 
 import { Task, TaskStatus } from '@/lib/types';
-import { DUE_STYLES, PRIORITY_STYLES, STATUS_LABELS, STATUS_ORDER, TYPE_LABELS, TYPE_STYLES, dueTone } from '@/lib/task-ui';
+import { DUE_STYLES, PRIORITY_STYLES, STATUS_LABELS, STATUS_ORDER, TYPE_LABELS, TYPE_STYLES, delegationState, dueTone } from '@/lib/task-ui';
 import { Avatar } from '@/components/teams/avatar';
 import { format, parseISO } from 'date-fns';
 import { CheckCircle2, Sparkles, Users } from 'lucide-react';
@@ -16,6 +16,10 @@ interface TaskCardProps {
 export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
   const due = task.dueDate ? parseISO(task.dueDate) : null;
   const start = task.startDate ? parseISO(task.startDate) : null;
+  // A task sitting with a manager who hasn't passed it on is the state worth
+  // surfacing — it looks handled from the outside while nobody is on it.
+  const delegation = delegationState(task);
+  const managerFirstName = task.manager?.name.split(' ')[0] ?? 'manager';
 
   return (
     <div className="min-w-0 shrink-0 rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
@@ -117,6 +121,22 @@ export function TaskCard({ task, onClick, onStatusChange }: TaskCardProps) {
               )}
             >
               {format(due, 'MMM d')}
+            </span>
+          )}
+          {delegation === 'awaiting' && (
+            <span
+              title={`Assigned to ${task.manager?.name} as manager, but not passed on to anyone yet`}
+              className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+            >
+              Awaiting {managerFirstName}
+            </span>
+          )}
+          {delegation === 'self' && (
+            <span
+              title={`${task.manager?.name} took this on themselves`}
+              className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700"
+            >
+              {managerFirstName} picked up
             </span>
           )}
           {task.manager && (

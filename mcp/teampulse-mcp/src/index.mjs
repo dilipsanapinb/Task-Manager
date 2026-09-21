@@ -24,6 +24,7 @@ import { TeamPulseClient, TeamPulseApiError } from './api.mjs';
 const TASK_STATUSES = [
   'BACKLOG',
   'TODO',
+  'RESEARCH',
   'IN_PROGRESS',
   'BLOCKED',
   'REVIEW',
@@ -263,7 +264,7 @@ server.registerTool(
   {
     title: 'Update task status',
     description:
-      'Move a task to a new status. When moving to BLOCKED provide a reason (stored as the blocker reason); for any other transition the reason is recorded as a status-change note. Use REVIEW to hand a finished implementation back to a human.',
+      'Move a task to a new status. When moving to BLOCKED provide a reason (stored as the blocker reason); for any other transition the reason is recorded as a status-change note. Use RESEARCH when the task still needs investigation or design work before implementation can start, and REVIEW to hand a finished implementation back to a human.',
     inputSchema: {
       taskId: z.string(),
       status: z.enum(TASK_STATUSES),
