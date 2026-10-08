@@ -39,7 +39,10 @@ services:
         condition: service_healthy
 
   minio:
-    image: minio/minio:latest
+    # Pulled from Quay.io rather than Docker Hub: the Docker Hub `minio/minio`
+    # path returns "pull access denied" from this machine (rate limit / mirror
+    # issue), while Quay serves the same official image without auth.
+    image: quay.io/minio/minio:latest
     container_name: teampulse-minio
     restart: unless-stopped
     environment:
